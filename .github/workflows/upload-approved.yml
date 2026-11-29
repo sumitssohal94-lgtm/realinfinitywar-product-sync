@@ -1,7 +1,6 @@
 name: 2. Upload approved products
 on:
-  schedule:
-    - cron: "41 */3 * * *"  # every 3 hours (only when this workflow is enabled)
+  # Timer is off during setup. Claude adds a schedule here when you ask for one.
   workflow_dispatch:
 concurrency:
   group: aliexpress

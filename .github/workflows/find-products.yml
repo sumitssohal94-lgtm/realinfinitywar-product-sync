@@ -1,7 +1,6 @@
 name: 1. Find products
 on:
-  schedule:
-    - cron: "23 12 * * *"   # daily, ~7:23am Toronto (only when this workflow is enabled)
+  # Timer is off during setup. Claude adds a schedule here when you ask for one.
   workflow_dispatch:
     inputs:
       queries:
