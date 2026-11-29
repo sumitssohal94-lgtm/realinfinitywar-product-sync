@@ -71,9 +71,19 @@ variants:
 upload:
   status: draft              # draft = you press Publish in WooCommerce; publish = live immediately
 
+review:
+  # false = you tick Approve in the sheet. true = products that pass every
+  # rule above are approved automatically and upload on the next run.
+  auto_approve: false
+  auto_approve_whitelist_only: true   # auto-approve only stores listed in store_whitelist
+
+seo:
+  title_max: 60              # characters, for the Google title
+  meta_description_max: 155  # characters, for the Google description
+  tags_max: 6
+
 ai:
-  # gemini = Google's free tier (no cost; Google may use the product
-  # photos and titles sent to it to improve its models). anthropic = paid Claude API.
-  provider: gemini
-  model: gemini-2.5-flash
+  # Paid from the Claude API credit that comes with the Max plan.
+  vision_model: claude-haiku-5-5    # checks every photo (cheap, runs on every candidate)
+  copy_model: claude-sonnet-5-5     # writes the SEO copy (runs only on products that pass)
   max_images_per_product: 10

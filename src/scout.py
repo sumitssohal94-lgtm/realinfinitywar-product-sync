@@ -1,14 +1,16 @@
 """Find AliExpress products worth adding and list them in the Review sheet."""
 import json
+import math
 from collections import Counter
 from datetime import datetime, timezone
+from itertools import zip_longest
 
 from . import ai
 from .aliexpress import (AliExpress, parse_freight, parse_product, parse_search,
                          pick_shipping, select_skus)
 from .auth import ensure_token
 from .pricing import margin, price_for
-from .sheet import Sheet
+from .sheet import DrySheet, Sheet
 from .util import dump_debug, env, load_config, sheet_text
 from .woo import Woo
 
@@ -25,6 +27,20 @@ def variant_summary(skus):
     return "; ".join(f"{n}: {', '.join(sorted(v)[:12])}" for n, v in names.items())
 
 
+def run_settings(cfg):
+    """Settings for this run: what you asked for in chat wins over config.yaml."""
+    search = cfg["search"]
+    asked = [q.strip() for q in (env("RUN_QUERIES", required=False) or "").split(";") if q.strip()]
+    count = int(env("RUN_COUNT", required=False) or 0)
+    queries = asked or search["queries"]
+    rows = count or search["max_new_rows_per_run"]
+    candidates = min(max(rows * 3, 10), 300) if count else search["candidates_per_run"]
+    pages = search["pages_per_query"]
+    if count:
+        pages = min(max(math.ceil(candidates * 1.5 / (len(queries) * search["page_size"])), 1), 10)
+    return {"queries": queries, "rows": rows, "candidates": candidates, "pages": pages}
+
+
 def evaluate(ae, cfg, candidate, categories, api_key, debug_count):
     f, store = cfg["filters"], cfg["store"]
     pid = candidate["product_id"]
@@ -37,7 +53,8 @@ def evaluate(ae, cfg, candidate, categories, api_key, debug_count):
     title_lower = (p["title"] or candidate["title"]).lower()
     if any(w.lower() in title_lower for w in f["title_blocklist"]):
         raise Skip("blocked word in title")
-    if f["store_whitelist"] and p["store_id"] not in {str(s) for s in f["store_whitelist"]}:
+    whitelisted = p["store_id"] in {str(s) for s in f["store_whitelist"]}
+    if f["store_whitelist"] and not whitelisted:
         raise Skip("store not on whitelist")
     if p["store_id"] in {str(s) for s in f["store_blacklist"]}:
         raise Skip("store blacklisted")
@@ -75,41 +92,50 @@ def evaluate(ae, cfg, candidate, categories, api_key, debug_count):
             if prop["image"] and prop["image"] not in variant_images:
                 variant_images.append(prop["image"])
     to_check = list(dict.fromkeys(p["images"] + variant_images))[: cfg["ai"]["max_images_per_product"]]
+    variants = variant_summary(skus)
 
-    review = ai.review(cfg["ai"]["provider"], api_key, cfg["ai"]["model"], store["description"], p["title"],
-                       variant_summary(skus), price, categories, to_check)
-    if review["fit_score"] < f["min_fit_score"]:
+    # Step 1 (cheap): photos and fit.
+    vision = ai.inspect_photos(api_key, cfg, p["title"], variants, price, categories, to_check)
+    if vision["fit_score"] < f["min_fit_score"]:
         raise Skip("low fit score")
-    clean = review["clean_images"]
+    clean = vision["clean_images"]
     gallery = [u for u in clean if u in p["images"]][: cfg["images"]["max_gallery"]]
-    clean_variants = [u for u in clean if u in variant_images]
-    if len(set(gallery + clean_variants)) < f["min_clean_images"]:
+    clean_variants = [u for u in clean if u in variant_images and u not in gallery]
+    if len(gallery) + len(clean_variants) < f["min_clean_images"]:
         raise Skip("not enough clean photos")
     if not gallery:
-        gallery = clean_variants[:1]
+        gallery, clean_variants = clean_variants[:1], clean_variants[1:]
+
+    # Step 2 (only for products that passed): SEO copy.
+    seo = ai.write_seo(api_key, cfg, p["title"], variants, p["specs"], vision, gallery + clean_variants)
+    alts = seo.pop("alts")
 
     data = {
         "product_id": pid, "shipping": ship["fee"], "ship_method": ship["method"], "ship_days": ship["days"],
-        "suggested_price": price, "cost_snapshot": cheapest["price"], "title": review.get("title") or p["title"],
-        "description_html": review.get("description_html", ""), "category": review.get("category", ""),
-        "gallery": gallery, "variant_images": clean_variants,
+        "suggested_price": price, "cost_snapshot": cheapest["price"], "category": vision["category"],
+        "gallery": gallery, "variant_images": clean_variants, "alts": alts, "seo": seo,
     }
+    review = cfg["review"]
+    auto = review["auto_approve"] and (whitelisted or not review["auto_approve_whitelist_only"])
     link = f"https://www.aliexpress.com/item/{pid}.html"
     return {
-        "Approve": "FALSE",
+        "Approve": "TRUE" if auto else "FALSE",
         "Status": "NEW",
         "Image": f'=IMAGE("{gallery[0]}")',
-        "Title": sheet_text(data["title"]),
+        "Title": sheet_text(seo["title"]),
         "Price": price,
         "Cost+Ship": round(base, 2),
         "Margin": f"{margin(price, base):.0%}",
-        "Fit": review["fit_score"],
+        "Fit": vision["fit_score"],
         "Orders": orders if orders is not None else "",
         "Rating": rating if rating is not None else "",
         "Store": sheet_text(p["store_name"] or p["store_id"]),
-        "Clean photos": f"{len(set(gallery + clean_variants))}/{review['photos_checked']}",
-        "Brand risk": review.get("brand_risk", ""),
-        "AI note": sheet_text(review.get("fit_reason", "")),
+        "Clean photos": f"{len(gallery) + len(clean_variants)}/{vision['photos_checked']}",
+        "Brand risk": vision["brand_risk"],
+        "AI note": sheet_text(vision["fit_reason"]),
+        "SEO title": sheet_text(seo["seo_title"]),
+        "Meta description": sheet_text(seo["meta_description"]),
+        "Keyword": sheet_text(seo["focus_keyword"]),
         "AliExpress": f'=HYPERLINK("{link}","Open")',
         "Product ID": "'" + pid,
         "Category": data["category"],
@@ -121,7 +147,8 @@ def evaluate(ae, cfg, candidate, categories, api_key, debug_count):
 
 def main():
     cfg = load_config()
-    sheet = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
+    dry = bool(env("DRY_RUN", required=False))
+    sheet = DrySheet() if dry else Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
     try:
         run(cfg, sheet)
     except Exception as e:
@@ -131,30 +158,39 @@ def main():
 
 def run(cfg, sheet):
     store, search = cfg["store"], cfg["search"]
+    settings = run_settings(cfg)
     ae = AliExpress(env("AE_APP_KEY"), env("AE_APP_SECRET"), ensure_token())
     woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
     categories = sorted({c["name"] for c in woo.categories() if c["name"] != "Uncategorized"})
-    api_key = env("GEMINI_API_KEY" if cfg["ai"]["provider"] == "gemini" else "ANTHROPIC_API_KEY")
+    api_key = env("ANTHROPIC_API_KEY")
 
     known = sheet.product_ids()
-    pool = {}
-    for qi, query in enumerate(search["queries"]):
-        for page in range(1, search["pages_per_query"] + 1):
+    seen, per_query = set(), []
+    for qi, query in enumerate(settings["queries"]):
+        found = []
+        for page in range(1, settings["pages"] + 1):
             raw = ae.text_search(query, store["ship_to_country"], store["currency"], page,
                                  search["page_size"], search.get("sort_by"))
             if qi == 0 and page == 1:
                 dump_debug("search_first_query", raw)
-            for item in parse_search(raw):
-                if item["product_id"] in known or item["product_id"] in pool:
+            items = parse_search(raw)
+            if not items:
+                break
+            for item in items:
+                if item["product_id"] in known or item["product_id"] in seen:
                     continue
                 if item["orders"] is not None and item["orders"] < cfg["filters"]["min_orders"]:
                     continue
-                pool[item["product_id"]] = item
+                seen.add(item["product_id"])
+                found.append(item)
+        per_query.append(found)
 
-    candidates = sorted(pool.values(), key=lambda c: c["orders"] or 0, reverse=True)
-    candidates = candidates[: search["candidates_per_run"]]
+    # Take turns between the search phrases, so each one gets a fair share.
+    candidates = [c for group in zip_longest(*per_query) for c in group if c][: settings["candidates"]]
     reasons, rows = Counter(), []
     for n, cand in enumerate(candidates):
+        if len(rows) >= settings["rows"]:
+            break
         print(f"Checking {cand['product_id']} {cand['title'][:60]}")
         try:
             rows.append(evaluate(ae, cfg, cand, categories, api_key, n))
@@ -164,12 +200,12 @@ def run(cfg, sheet):
             reasons["error"] += 1
             print(f"  error: {e}")
 
-    rows.sort(key=lambda r: r["Fit"], reverse=True)
-    rows = rows[: search["max_new_rows_per_run"]]
     sheet.add_rows(rows)
     skipped = ", ".join(f"{k}: {v}" for k, v in reasons.most_common()) or "none"
-    sheet.log("find", f"{len(pool)} new search results, {len(candidates)} checked, "
-                      f"{len(rows)} added to Review. Skipped - {skipped}")
+    checks = sum(u["calls"] for u in ai.USAGE.values())
+    sheet.log("find", f"Searched: {'; '.join(settings['queries'])}. {len(seen)} new search results, "
+                      f"{len(rows)} added to Review. Skipped - {skipped}. "
+                      f"AI calls: {checks}, about ${ai.cost_usd():.2f}")
 
 
 if __name__ == "__main__":

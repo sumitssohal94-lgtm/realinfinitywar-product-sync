@@ -1,15 +1,26 @@
 name: 1. Find products
 on:
   schedule:
-    - cron: "23 12 * * *"   # daily, ~7:23am Toronto
+    - cron: "23 12 * * *"   # daily, ~7:23am Toronto (only when this workflow is enabled)
   workflow_dispatch:
+    inputs:
+      queries:
+        description: "Search phrases separated by ;  (blank = use config.yaml)"
+        required: false
+      count:
+        description: "How many products to list (blank = use config.yaml)"
+        required: false
+      dry_run:
+        description: "Test only: print results, don't write to the sheet"
+        type: boolean
+        default: false
 concurrency:
   group: aliexpress
   cancel-in-progress: false
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 180
     env:
       AE_APP_KEY: ${{ vars.AE_APP_KEY }}
       AE_APP_SECRET: ${{ secrets.AE_APP_SECRET }}
@@ -19,11 +30,13 @@ jobs:
       WC_URL: ${{ vars.WC_URL }}
       WC_KEY: ${{ secrets.WC_KEY }}
       WC_SECRET: ${{ secrets.WC_SECRET }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
       SHEET_ID: ${{ vars.SHEET_ID }}
       GH_TOKEN: ${{ secrets.GH_PAT }}
+      RUN_QUERIES: ${{ inputs.queries }}
+      RUN_COUNT: ${{ inputs.count }}
+      DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -35,6 +35,14 @@ def woocommerce():
     return f"{len(woo.categories())} product categories found"
 
 
+def seo_plugin():
+    from .woo import Woo
+    plugin = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET")).seo_plugin()
+    if plugin == "none":
+        raise RuntimeError("no SEO plugin detected on the store (Yoast, Rank Math, SEOPress or All in One SEO)")
+    return f"{plugin} detected"
+
+
 def sheet():
     from .sheet import Sheet
     s = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
@@ -43,18 +51,17 @@ def sheet():
 
 
 def ai_key():
-    from .ai import _call_anthropic, _call_gemini
+    from .ai import _call
     cfg = load_config()["ai"]
-    if cfg["provider"] == "gemini":
-        _call_gemini(env("GEMINI_API_KEY"), cfg["model"], [("text", 'Reply with {"ok": true}')])
-    else:
-        _call_anthropic(env("ANTHROPIC_API_KEY"), cfg["model"], [("text", "Say OK")])
-    return f"{cfg['provider']} key works"
+    for model in dict.fromkeys((cfg["vision_model"], cfg["copy_model"])):
+        _call(env("ANTHROPIC_API_KEY"), model, [{"type": "text", "text": "Reply with the word OK."}], max_tokens=50)
+    return f"Claude key works ({cfg['vision_model']} for photos, {cfg['copy_model']} for SEO copy)"
 
 
 if __name__ == "__main__":
     check("Google Sheet", sheet)
     check("WooCommerce", woocommerce)
+    check("SEO plugin", seo_plugin)
     check("AI", ai_key)
     check("AliExpress", aliexpress)
     sys.exit(0 if all(results) else 1)

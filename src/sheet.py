@@ -5,12 +5,16 @@ from datetime import datetime, timezone
 import gspread
 from google.oauth2.service_account import Credentials
 
+from .util import dump_debug
+
 HEADERS = [
     "Approve", "Status", "Image", "Title", "Price", "Cost+Ship", "Margin", "Fit",
     "Orders", "Rating", "Store", "Clean photos", "Brand risk", "AI note",
+    "SEO title", "Meta description", "Keyword",
     "AliExpress", "Product ID", "Category", "Store link", "Found", "Data",
 ]
 COL = {h: i + 1 for i, h in enumerate(HEADERS)}
+WIDTHS = {"Image": 110, "Title": 260, "AI note": 220, "SEO title": 260, "Meta description": 340, "Keyword": 160}
 
 
 def _letter(n):
@@ -44,25 +48,32 @@ class Sheet:
 
     def _format_review(self, ws):
         sid = ws.id
+
+        def width(index, pixels):
+            return {"updateDimensionProperties": {
+                "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": index, "endIndex": index + 1},
+                "properties": {"pixelSize": pixels}, "fields": "pixelSize"}}
+
         data_col = COL["Data"] - 1
-        self.book.batch_update({"requests": [
-            {"updateSheetProperties": {"properties": {"sheetId": sid, "gridProperties": {"frozenRowCount": 1}},
-                                       "fields": "gridProperties.frozenRowCount"}},
+        requests_ = [
+            {"updateSheetProperties": {"properties": {"sheetId": sid, "gridProperties": {"frozenRowCount": 1, "frozenColumnCount": 4}},
+                                       "fields": "gridProperties.frozenRowCount,gridProperties.frozenColumnCount"}},
             {"setDataValidation": {"range": {"sheetId": sid, "startRowIndex": 1, "endRowIndex": 1000,
                                              "startColumnIndex": 0, "endColumnIndex": 1},
                                    "rule": {"condition": {"type": "BOOLEAN"}}}},
             {"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "ROWS", "startIndex": 1, "endIndex": 1000},
                                            "properties": {"pixelSize": 100}, "fields": "pixelSize"}},
-            {"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": 2, "endIndex": 4},
-                                           "properties": {"pixelSize": 110}, "fields": "pixelSize"}},
-            {"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": 3, "endIndex": 4},
-                                           "properties": {"pixelSize": 280}, "fields": "pixelSize"}},
             {"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": data_col, "endIndex": data_col + 1},
                                            "properties": {"hiddenByUser": True}, "fields": "hiddenByUser"}},
             {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": 1},
                             "cell": {"userEnteredFormat": {"textFormat": {"bold": True}}},
                             "fields": "userEnteredFormat.textFormat.bold"}},
-        ]})
+            {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 1, "endRowIndex": 1000},
+                            "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE"}},
+                            "fields": "userEnteredFormat.wrapStrategy,userEnteredFormat.verticalAlignment"}},
+        ]
+        requests_ += [width(COL[name] - 1, px) for name, px in WIDTHS.items()]
+        self.book.batch_update({"requests": requests_})
 
     # --- reading -------------------------------------------------------
     def rows(self):
@@ -96,3 +107,34 @@ class Sheet:
             self.logtab.append_row([stamp, job, message[:1000]], value_input_option="RAW")
         except Exception as e:  # logging must never break a run
             print(f"(could not write log to sheet: {e})")
+
+
+class DrySheet:
+    """Stand-in used by test runs: nothing is written to Google Sheets."""
+
+    def rows(self):
+        return []
+
+    def product_ids(self):
+        return set()
+
+    def add_rows(self, rows):
+        dump_debug("rows", rows)
+        for r in rows:
+            data = json.loads(r["Data"])
+            print("=" * 78)
+            for label in ("Title", "Price", "Cost+Ship", "Margin", "Fit", "Orders", "Rating", "Clean photos",
+                          "Brand risk", "AI note", "Category", "Keyword", "SEO title", "Meta description"):
+                print(f"{label:17}: {str(r.get(label, '')).lstrip(chr(39))}")
+            print(f"{'URL slug':17}: {data['seo']['slug']}")
+            print(f"{'Tags':17}: {', '.join(data['seo']['tags'])}")
+            print(f"{'Short description':17}: {data['seo']['short_description']}")
+            print(f"{'Description':17}: {data['seo']['description_html']}")
+            for url in data["gallery"][:3]:
+                print(f"{'Photo alt text':17}: {data['alts'].get(url, '')}")
+
+    def set(self, row_number, fields):
+        pass
+
+    def log(self, job, message):
+        print(f"[{job}] {message}")

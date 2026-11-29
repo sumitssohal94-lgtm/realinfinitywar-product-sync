@@ -1,14 +1,15 @@
 # realinfinitywar product sync
 
-Finds AliExpress products that fit realinfinitywar.com, lists them in a Google Sheet for you to approve, then uploads the approved ones to WooCommerce with clean photos and your pricing rules.
+Finds AliExpress products that fit realinfinitywar.com, checks their photos, writes SEO copy, lists them in a Google Sheet for you to approve, then uploads the approved ones to WooCommerce with your pricing rules.
 
 ## How you use it
 
-1. **Every morning** the *1. Find products* job searches AliExpress and adds suggestions to the **Review** tab of the sheet: photo, new title, price, margin, fit score and a short note.
-2. **You tick Approve** on the rows you want. To change a price, edit the **Price** cell first (all sizes and colours move by the same proportion).
-3. **Every 3 hours** the *2. Upload approved products* job creates the ticked products in WooCommerce. The row's Status changes to `UPLOADED` with an **Edit** link.
-   - In a hurry? Go to the **Actions** tab, pick *2. Upload approved products*, press **Run workflow**.
-   - Products are created as **drafts** for now. Once you trust it, change `status: draft` to `status: publish` in `config.yaml`.
+1. **Ask Claude in chat.** For example: "find 100 batman hoodies and deadpool mugs" or "run this every Monday". Claude starts the *1. Find products* job with your keywords and product count. (You can also press **Run workflow** on the Actions tab yourself.)
+2. **Suggestions appear in the Review tab of the sheet**: photo, title, price, margin, fit score, SEO title, meta description and keyword.
+3. **You tick Approve** on the rows you want. Edit any Title, Price, SEO title, Meta description or Keyword cell first if you want changes; your edits are what gets uploaded.
+4. **Approved rows are uploaded** by the *2. Upload approved products* job (ask Claude to run it, or turn its timer on). The row's Status changes to `UPLOADED` with an **Edit** link.
+   - Products are created as **drafts** for now. Change `status: draft` to `status: publish` in `config.yaml` to go live directly.
+   - Later, set `auto_approve: true` in `config.yaml` to skip the ticking step.
 
 Status values you may see:
 
@@ -26,7 +27,19 @@ Everything is in [`config.yaml`](config.yaml): search keywords, minimum orders a
 
 ## How photos are handled
 
-Every product and colour photo is checked by AI. Only plain product photos are kept; photos with a store watermark or logo, added sales text, size charts or collages are dropped. Products with fewer than 3 clean photos are skipped. WooCommerce copies the kept photos into your own media library.
+Every product and colour photo is checked by Claude. Only plain product photos are kept; photos with a store watermark or logo, added sales text, size charts or collages are dropped. Products with fewer than 3 clean photos are skipped. WooCommerce copies the kept photos into your own media library.
+
+## SEO on every product
+
+For each product that passes the photo check, Claude picks one focus keyword and writes:
+
+- the product title, and a short URL (slug) containing the keyword
+- the Google title and meta description, saved into your SEO plugin (Yoast, Rank Math or SEOPress) together with the focus keyword
+- a short description and a structured long description (intro, Features, Details)
+- alt text for every photo, and readable photo file names
+- product tags, and a Details list (material and so on) shown on the product page
+
+Copy uses only facts from the supplier's listing and what is visible in the photos. It never says "official" or "licensed" and makes no shipping or price claims.
 
 ## Settings (one-time)
 
@@ -38,7 +51,7 @@ Repo **Settings > Secrets and variables > Actions**:
 | AE_APP_SECRET | Secret | AliExpress App Secret |
 | WC_URL | Variable | `https://realinfinitywar.com` |
 | WC_KEY / WC_SECRET | Secret | WooCommerce REST API key (Read/Write) |
-| GEMINI_API_KEY | Secret | Free Google AI Studio key for scoring and photo checks |
+| ANTHROPIC_API_KEY | Secret | Claude API key (uses the API credit included with the Max plan) |
 | GOOGLE_SERVICE_ACCOUNT_JSON | Secret | Google service account key (whole JSON) |
 | SHEET_ID | Variable | The ID in the Google Sheet's address |
 | GH_PAT | Secret | Fine-grained GitHub token for this repo with *Secrets* and *Variables* read/write; lets the jobs save and renew the AliExpress token |
@@ -51,7 +64,7 @@ Then run **Actions > Test connections**. Every line should say OK.
 
 ## Data rule
 
-Only product data (titles, prices, photos, stock) goes to Google Sheets and the AI. On Gemini's free tier Google may use that product data to improve its models. Never put AliExpress customer, order or seller personal data into those services. That's a condition of the AliExpress data agreement.
+Only product data (titles, prices, photos, stock) goes to Google Sheets and the AI. Never put AliExpress customer, order or seller personal data into those services. That's a condition of the AliExpress data agreement.
 
 ## First runs
 

@@ -163,6 +163,15 @@ def parse_product(raw):
             "props": props,
         })
 
+    props_block = find_key(raw, "ae_item_properties")
+    props_raw = as_list(find_key(props_block, "ae_item_property") if isinstance(props_block, dict) else props_block)
+    specs = []
+    for prop in props_raw:
+        if isinstance(prop, dict):
+            name, value = str(prop.get("attr_name") or "").strip(), str(prop.get("attr_value") or "").strip()
+            if name and value:
+                specs.append((name, value))
+
     images = [u.strip() for u in str(media.get("image_urls") or "").split(";") if u.strip()]
     orders = to_float(first(base, "sales_count", "order_count"))
     return {
@@ -173,6 +182,7 @@ def parse_product(raw):
         "reviews": int(to_float(base.get("evaluation_count"), 0) or 0),
         "orders": int(orders) if orders is not None else None,
         "images": images,
+        "specs": specs[:30],
         "skus": skus,
         "store_id": str(store.get("store_id") or ""),
         "store_name": store.get("store_name") or "",

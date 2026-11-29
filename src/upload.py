@@ -1,5 +1,8 @@
-"""Upload the rows you ticked in the Review sheet to WooCommerce."""
+"""Upload the rows you ticked in the Review sheet to WooCommerce, with SEO fields."""
 import json
+import re
+
+import requests
 
 from .aliexpress import AliExpress, parse_product, select_skus
 from .auth import ensure_token
@@ -9,9 +12,58 @@ from .util import env, load_config, to_float
 from .woo import Woo
 
 READY = {"NEW", "RETRY", ""}
+ALICDN = re.compile(r"^(https?://[a-z0-9.-]+\.(?:alicdn|aliexpress-media)\.com/kf/)([A-Za-z0-9_-]+)\.(jpe?g|png|webp)$", re.I)
+# Where each SEO plugin keeps: (SEO title, meta description, focus keyword)
+SEO_KEYS = {
+    "yoast": ("_yoast_wpseo_title", "_yoast_wpseo_metadesc", "_yoast_wpseo_focuskw"),
+    "rankmath": ("rank_math_title", "rank_math_description", "rank_math_focus_keyword"),
+    "seopress": ("_seopress_titles_title", "_seopress_titles_desc", "_seopress_analysis_target_kw"),
+    "aioseo": ("_aioseo_title", "_aioseo_description", "_aioseo_keywords"),
+}
 
 
-def build_product(cfg, data, skus, user_price, category_ids):
+def seo_image_url(url, slug, n):
+    """Same photo, but with a readable file name (the supplier's image host ignores the name)."""
+    m = ALICDN.match(url)
+    if not m or not slug:
+        return url
+    return f"{m.group(1)}{m.group(2)}/{slug}-{n}.{m.group(3).lower()}"
+
+
+def image_ok(url):
+    try:
+        r = requests.get(url, timeout=20, stream=True, headers={"User-Agent": "Mozilla/5.0"})
+        ok = r.status_code == 200 and r.headers.get("content-type", "").startswith("image/")
+        r.close()
+        return ok
+    except requests.RequestException:
+        return False
+
+
+def seo_meta(plugin, seo):
+    meta = [{"key": "_ae_focus_keyword", "value": seo["focus_keyword"]}]
+    keys = SEO_KEYS.get(plugin)
+    if keys:
+        meta += [
+            {"key": keys[0], "value": seo["seo_title"]},
+            {"key": keys[1], "value": seo["meta_description"]},
+            {"key": keys[2], "value": seo["focus_keyword"]},
+        ]
+    return meta
+
+
+def apply_edits(seo, row):
+    """Anything you changed in the sheet wins over what the AI wrote."""
+    seo = dict(seo)
+    for column, field in (("Title", "title"), ("SEO title", "seo_title"),
+                          ("Meta description", "meta_description"), ("Keyword", "focus_keyword")):
+        value = (row.get(column) or "").strip()
+        if value:
+            seo[field] = value
+    return seo
+
+
+def build_product(cfg, data, skus, seo, user_price, category_ids, tag_ids=(), seo_plugin="none", rename_images=False):
     rules = cfg["pricing"]
     pid = data["product_id"]
     cheapest = min(skus, key=lambda s: s["price"])
@@ -27,35 +79,51 @@ def build_product(cfg, data, skus, user_price, category_ids):
 
     images = list(dict.fromkeys(data["gallery"] + data["variant_images"]))[: cfg["images"]["max_total"]]
     payload = {
-        "name": data["title"],
+        "name": seo["title"],
+        "slug": seo["slug"],
         "sku": f"AE-{pid}",
         "status": cfg["upload"]["status"],
-        "description": data["description_html"],
-        "images": [{"src": u, "alt": data["title"]} for u in images],
+        "short_description": seo["short_description"],
+        "description": seo["description_html"],
+        "images": [{
+            "src": seo_image_url(url, seo["slug"], i) if rename_images else url,
+            "name": seo["title"],
+            "alt": data["alts"].get(url) or seo["title"],
+        } for i, url in enumerate(images, start=1)],
+        "tags": [{"id": t} for t in tag_ids],
         "meta_data": [
             {"key": "_ae_product_id", "value": pid},
             {"key": "_ae_source_url", "value": f"https://www.aliexpress.com/item/{pid}.html"},
             {"key": "_ae_shipping_method", "value": data.get("ship_method", "")},
-        ],
+        ] + seo_meta(seo_plugin, seo),
     }
     if data.get("category") in category_ids:
         payload["categories"] = [{"id": category_ids[data["category"]]}]
 
-    attrs = {}
+    options = {}
     for s in skus:
         for p in s["props"]:
-            attrs.setdefault(p["name"], [])
-            if p["value"] not in attrs[p["name"]]:
-                attrs[p["name"]].append(p["value"])
-    attrs = {k: v for k, v in attrs.items() if v}
+            options.setdefault(p["name"], [])
+            if p["value"] not in options[p["name"]]:
+                options[p["name"]].append(p["value"])
+    options = {k: v for k, v in options.items() if v}
+    variable = len(skus) > 1 and bool(options)
 
-    if len(skus) == 1 or not attrs:
+    attributes = [{"name": n, "options": v, "variation": True, "visible": True} for n, v in options.items()] if variable else []
+    taken = {a["name"].lower() for a in attributes}
+    for spec in seo.get("specs", []):
+        if spec["name"].lower() not in taken:
+            taken.add(spec["name"].lower())
+            attributes.append({"name": spec["name"], "options": [spec["value"]], "variation": False, "visible": True})
+    if attributes:
+        payload["attributes"] = attributes
+
+    if not variable:
         payload.update(type="simple", **prices(cheapest["price"]))
         payload["meta_data"].append({"key": "_ae_sku_id", "value": cheapest["sku_id"]})
         return payload, [], images
 
     payload["type"] = "variable"
-    payload["attributes"] = [{"name": n, "options": v, "variation": True, "visible": True} for n, v in attrs.items()]
     variations = []
     for i, s in enumerate(skus, start=1):
         v = {
@@ -85,11 +153,18 @@ def upload_row(cfg, ae, woo, category_ids, row):
         return {"Status": f"CHECK: AliExpress price rose from {data['cost_snapshot']:.2f} to {cheapest:.2f}. "
                           f"Adjust Price if needed, then set Status to RETRY."}
 
-    payload, variations, images = build_product(cfg, data, skus, to_float(row["Price"]), category_ids)
-    existing = woo.find_by_sku(payload["sku"])
+    existing = woo.find_by_sku(f"AE-{data['product_id']}")
     if existing:
         return {"Status": "ALREADY IN STORE", "Store link": woo.admin_link(existing["id"])}
 
+    seo = apply_edits(data["seo"], row)
+    first_image = (data["gallery"] + data["variant_images"])[0]
+    renamed = seo_image_url(first_image, seo["slug"], 1)
+    payload, variations, images = build_product(
+        cfg, data, skus, seo, to_float(row["Price"]), category_ids,
+        tag_ids=woo.tag_ids(seo.get("tags", [])), seo_plugin=woo.seo_plugin(),
+        rename_images=renamed != first_image and image_ok(renamed),
+    )
     product = woo.create_product(payload)
     if variations:
         uploaded = product.get("images", [])
@@ -130,7 +205,9 @@ def main():
             result = {"Status": f"ERROR: {str(e)[:250]}. Set Status to RETRY to try again."}
         sheet.set(n, result)
         print(f"Row {n}: {result['Status']}")
-    sheet.log("upload", f"{len(todo)} approved rows: {done} uploaded, {failed} errors")
+    plugin = woo.seo_plugin()
+    seo_note = f"SEO fields written for {plugin}" if plugin in SEO_KEYS else "no SEO plugin found, so only titles, descriptions and alt text were set"
+    sheet.log("upload", f"{len(todo)} approved rows: {done} uploaded, {failed} errors ({seo_note})")
 
 
 if __name__ == "__main__":

@@ -14,6 +14,8 @@ class Woo:
         self.base = self.store_url + "/wp-json/wc/v3/"
         self.key, self.secret = key, secret
         self.query_auth = False  # some hosts strip the auth header
+        self._seo = None
+        self._tags = {}
 
     def _req(self, method, path, params=None, json_body=None, timeout=60, retry=True):
         for attempt in range(3):
@@ -54,6 +56,38 @@ class Woo:
             if len(batch) < 100:
                 return cats
             page += 1
+
+    def seo_plugin(self):
+        """Which SEO plugin the store runs: yoast, rankmath, seopress, aioseo or none."""
+        if self._seo is None:
+            try:
+                r = requests.get(self.store_url + "/wp-json/", timeout=30,
+                                 headers={"User-Agent": "realinfinitywar-product-sync"})
+                spaces = r.json().get("namespaces", [])
+            except Exception:
+                spaces = []
+            known = (("yoast/", "yoast"), ("rankmath/", "rankmath"), ("seopress/", "seopress"), ("aioseo/", "aioseo"))
+            self._seo = next((name for prefix, name in known if any(s.startswith(prefix) for s in spaces)), "none")
+        return self._seo
+
+    def tag_ids(self, names):
+        """Product tag IDs for these names, creating tags that don't exist yet."""
+        ids = []
+        for name in names:
+            key = name.strip().lower()
+            if not key:
+                continue
+            if key not in self._tags:
+                try:
+                    self._tags[key] = self._req("POST", "products/tags", json_body={"name": name}, retry=False)["id"]
+                except WooError:  # usually: the tag already exists
+                    found = self._req("GET", "products/tags", params={"search": name, "per_page": 50})
+                    match = next((t["id"] for t in found if t["name"].strip().lower() == key), None)
+                    if match is None:
+                        continue
+                    self._tags[key] = match
+            ids.append(self._tags[key])
+        return ids
 
     def find_by_sku(self, sku):
         found = self._req("GET", "products", params={"sku": sku, "status": "any"})

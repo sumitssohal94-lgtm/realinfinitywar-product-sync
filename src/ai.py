@@ -1,25 +1,31 @@
-"""Fit scoring, copywriting and watermark check with a vision AI model.
+"""Claude does two jobs per product.
 
-provider "gemini" (default) uses Google's free Gemini API tier;
-provider "anthropic" uses the paid Claude API.
+1. inspect_photos: a small, cheap vision model looks at every photo, drops
+   watermarked ones and scores how well the product fits the store.
+2. write_seo: a stronger model writes the SEO copy, only for products that
+   passed step 1.
 """
 import base64
+import io
 import json
 import re
 import time
 
 import requests
+from PIL import Image
 
-ANTHROPIC_API = "https://api.anthropic.com/v1/messages"
-GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-OK_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
-EXT_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
+API = "https://api.anthropic.com/v1/messages"
+# USD per million tokens (input, output). Only used for the cost line in the log.
+PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00)}
+USAGE = {}
+BANNED = re.compile(r"\b(officially\s+licensed|official(ly)?|licensed|authentic|aliexpress)\b", re.I)
+ALLOWED_TAGS = {"p", "ul", "ol", "li", "h3", "strong", "em", "br"}
 
-PROMPT = """You review AliExpress products for an online store.
+VISION_PROMPT = """You inspect AliExpress product photos for an online store.
 
 STORE: {store}
 
-PRODUCT TITLE (supplier's): {title}
+SUPPLIER TITLE: {title}
 VARIANTS: {variants}
 OUR PRICE: ${price}
 
@@ -38,82 +44,164 @@ Reply with JSON only, no other text:
 {{
  "fit_score": 0-10 (how well it suits this store and would sell there),
  "fit_reason": "one short sentence",
- "title": "clear product title, max 70 characters, no ALL CAPS, no seller jargon. Never add 'official' or 'licensed'.",
- "description_html": "<ul> with 3-5 <li> facts taken only from the information above. No shipping times, no claims you can't see.</ul>",
- "category": "one category from the list, or empty",
  "brand_risk": "low | medium | high (does it use a famous brand or character, which may need a licence?)",
- "images": [{{"n": 1, "verdict": "clean"}}]
+ "category": "one category from the list, or empty",
+ "product_type": "plain 2-5 word name of what this is, for example 'pullover hoodie'",
+ "visible_facts": ["up to 6 short facts you can see: colours, the print or design, shape, closures, what is included"],
+ "images": [{{"n": 1, "verdict": "clean", "shows": "at most 15 words: the view, colour or detail this photo shows"}}]
+}}"""
+
+COPY_PROMPT = """You write SEO product copy for an online store. The goal is to rank in Google and read well to shoppers.
+
+STORE: {store}
+
+PRODUCT TYPE: {product_type}
+SUPPLIER TITLE (messy; use it for facts only): {title}
+VARIANTS: {variants}
+SUPPLIER SPECS: {specs}
+WHAT THE PHOTOS SHOW: {facts}
+
+PHOTOS TO CAPTION:
+{photos}
+
+RULES
+- Use only facts given above. Never invent materials, sizes or features.
+- Never write "official", "licensed" or "authentic". No shipping, delivery, price or discount claims. Never mention the supplier or marketplace.
+- Natural American English. No ALL CAPS, no keyword stuffing, no seller jargon ("2026 new hot sale").
+- Pick ONE focus keyword: the 2-4 word phrase a shopper would type into Google to find exactly this product. Use it in the title, SEO title, meta description, slug, first sentence of the description and the first photo caption. Elsewhere use natural variations.
+
+Reply with JSON only, no other text:
+{{
+ "focus_keyword": "lowercase, 2-4 words",
+ "title": "product name, 45-70 characters, Title Case, leads with the focus keyword, then 1-2 distinguishing details",
+ "seo_title": "at most {title_max} characters, focus keyword near the start, no store name",
+ "meta_description": "140-{meta_max} characters, contains the focus keyword once, one concrete detail, ends with a short call to action",
+ "slug": "3-6 lowercase words joined by hyphens, contains the focus keyword",
+ "short_description": "1-2 sentences, at most 220 characters, plain text",
+ "description_html": "150-220 words: <p>opening paragraph</p><h3>Features</h3><ul>4-6 <li> items</ul><h3>Details</h3><ul><li> items from the specs</ul>. Only these tags: p, h3, ul, li, strong.",
+ "specs": [{{"name": "Material", "value": "..."}}] (up to 8 useful, cleaned-up specs; skip brand, origin and model numbers),
+ "tags": ["4-6 lowercase search tags"],
+ "alts": {{"1": "caption for photo 1, at most 110 characters"}} (one entry per photo listed above)
 }}"""
 
 
-def _fetch(url):
+def _fetch(url, max_side=1000):
+    """Download a photo and shrink it, so each one costs little to check."""
     try:
         r = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0"})
         r.raise_for_status()
-    except requests.RequestException:
-        return None
-    if len(r.content) > 4_500_000:
-        return None
-    ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
-    if ctype not in OK_TYPES:
-        ext = re.search(r"\.(jpe?g|png|webp|gif)(?:$|\?|_)", url.lower())
-        ctype = EXT_TYPES.get("." + ext.group(1)) if ext else None
-    if ctype not in OK_TYPES:
-        return None
-    return ctype, base64.b64encode(r.content).decode()
-
-
-def _parse_json(text):
-    text = text.strip()
-    text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
-    start, end = text.find("{"), text.rfind("}")
-    return json.loads(text[start:end + 1])
-
-
-def _call_anthropic(api_key, model, parts):
-    content = []
-    for kind, value in parts:
-        if kind == "text":
-            content.append({"type": "text", "text": value})
+        img = Image.open(io.BytesIO(r.content))
+        if img.mode in ("RGBA", "LA", "P"):
+            img = img.convert("RGBA")
+            white = Image.new("RGB", img.size, (255, 255, 255))
+            white.paste(img, mask=img.split()[-1])
+            img = white
         else:
-            content.append({"type": "image", "source": {"type": "base64", "media_type": value[0], "data": value[1]}})
-    r = requests.post(ANTHROPIC_API, timeout=180, headers={
-        "x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json",
-    }, json={"model": model, "max_tokens": 1500, "messages": [{"role": "user", "content": content}]})
-    if r.status_code != 200:
-        raise RuntimeError(f"AI request failed ({r.status_code}): {r.text[:300]}")
-    return "".join(b.get("text", "") for b in r.json().get("content", []))
+            img = img.convert("RGB")
+        img.thumbnail((max_side, max_side))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=85)
+    except Exception:
+        return None
+    return "image/jpeg", base64.b64encode(buf.getvalue()).decode()
 
 
-def _call_gemini(api_key, model, parts):
-    gparts = []
-    for kind, value in parts:
-        if kind == "text":
-            gparts.append({"text": value})
-        else:
-            gparts.append({"inline_data": {"mime_type": value[0], "data": value[1]}})
-    body = {"contents": [{"role": "user", "parts": gparts}],
-            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2}}
+def _call(api_key, model, content, max_tokens=4000):
+    body = {"model": model, "max_tokens": max_tokens, "messages": [{"role": "user", "content": content}]}
+    headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
     for attempt in range(4):
-        r = requests.post(GEMINI_API.format(model=model), timeout=180,
-                          headers={"x-goog-api-key": api_key, "content-type": "application/json"}, json=body)
-        if r.status_code == 429 and attempt < 3:  # free-tier per-minute limit
-            time.sleep(30 * (attempt + 1))
+        r = requests.post(API, timeout=240, headers=headers, json=body)
+        if r.status_code in (429, 500, 502, 503, 529) and attempt < 3:
+            time.sleep(10 * (attempt + 1))
             continue
         break
     if r.status_code != 200:
         raise RuntimeError(f"AI request failed ({r.status_code}): {r.text[:300]}")
-    candidates = r.json().get("candidates") or []
-    if not candidates:
-        raise RuntimeError(f"AI returned no answer: {r.text[:300]}")
-    return "".join(p.get("text", "") for p in candidates[0].get("content", {}).get("parts", []))
+    data = r.json()
+    used = USAGE.setdefault(model, {"input": 0, "output": 0, "calls": 0})
+    used["input"] += data.get("usage", {}).get("input_tokens", 0)
+    used["output"] += data.get("usage", {}).get("output_tokens", 0)
+    used["calls"] += 1
+    return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
 
 
-def review(provider, api_key, model, store_description, title, variants, price, categories, image_urls):
-    parts = [("text", PROMPT.format(
-        store=" ".join(store_description.split()), title=title, variants=variants or "none",
-        price=price, categories="\n".join(f"- {c}" for c in categories) or "(none)",
-    ))]
+def cost_usd():
+    total = 0.0
+    for model, used in USAGE.items():
+        price_in, price_out = PRICES.get(model, (0, 0))
+        total += used["input"] / 1e6 * price_in + used["output"] / 1e6 * price_out
+    return total
+
+
+def _parse_json(text):
+    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
+    start, end = text.find("{"), text.rfind("}")
+    return json.loads(text[start:end + 1])
+
+
+def _scrub(text):
+    return re.sub(r"[ \t]{2,}", " ", BANNED.sub("", str(text or ""))).strip()
+
+
+def _trim(text, limit):
+    text = " ".join(str(text or "").split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit + 1]
+    cut = cut[:cut.rfind(" ")] if " " in cut else text[:limit]
+    return cut.rstrip(" ,;:-|")
+
+
+def slugify(text, limit=60):
+    s = re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")
+    if len(s) > limit:
+        s = s[:limit].rsplit("-", 1)[0]
+    return s
+
+
+def _clean_html(html):
+    html = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", "", str(html or ""))
+
+    def keep(m):
+        tag = m.group(2).lower()
+        return f"<{m.group(1)}{tag}>" if tag in ALLOWED_TAGS else ""
+
+    return re.sub(r"<\s*(/?)\s*([a-zA-Z0-9]+)[^>]*>", keep, html).strip()
+
+
+def _store(cfg):
+    return " ".join(cfg["store"]["description"].split())
+
+
+# --- Step 1: photos and fit -------------------------------------------------
+
+def normalize_vision(raw, sent, categories):
+    verdicts, shows = {}, {}
+    for item in raw.get("images", []):
+        if isinstance(item, dict) and str(item.get("n", "")).isdigit():
+            n = int(item["n"])
+            verdicts[n] = str(item.get("verdict", "")).lower()
+            if n in sent:
+                shows[sent[n]] = _trim(item.get("shows"), 120)
+    clean = [url for n, url in sent.items() if verdicts.get(n) == "clean"]
+    return {
+        "fit_score": float(raw.get("fit_score") or 0),
+        "fit_reason": _trim(raw.get("fit_reason"), 200),
+        "brand_risk": _trim(raw.get("brand_risk"), 10).lower(),
+        "category": raw.get("category") if raw.get("category") in categories else "",
+        "product_type": _trim(raw.get("product_type"), 60),
+        "visible_facts": [_trim(f, 120) for f in raw.get("visible_facts", []) if isinstance(f, str)][:6],
+        "clean_images": clean,
+        "shows": {u: shows.get(u, "") for u in clean},
+        "photos_checked": len(sent),
+    }
+
+
+def inspect_photos(api_key, cfg, title, variants, price, categories, image_urls):
+    content = [{"type": "text", "text": VISION_PROMPT.format(
+        store=_store(cfg), title=title, variants=variants or "none", price=price,
+        categories="\n".join(f"- {c}" for c in categories) or "(none)",
+    )}]
     sent = {}
     for url in image_urls:
         img = _fetch(url)
@@ -121,16 +209,48 @@ def review(provider, api_key, model, store_description, title, variants, price, 
             continue
         n = len(sent) + 1
         sent[n] = url
-        parts.append(("text", f"Photo {n}:"))
-        parts.append(("image", img))
+        content.append({"type": "text", "text": f"Photo {n}:"})
+        content.append({"type": "image", "source": {"type": "base64", "media_type": img[0], "data": img[1]}})
+    raw = _parse_json(_call(api_key, cfg["ai"]["vision_model"], content, max_tokens=2000))
+    return normalize_vision(raw, sent, categories)
 
-    call = _call_gemini if provider == "gemini" else _call_anthropic
-    result = _parse_json(call(api_key, model, parts))
 
-    verdicts = {int(i.get("n", 0)): str(i.get("verdict", "")).lower() for i in result.get("images", []) if isinstance(i, dict)}
-    result["clean_images"] = [url for n, url in sent.items() if verdicts.get(n) == "clean"]
-    result["photos_checked"] = len(sent)
-    result["fit_score"] = float(result.get("fit_score") or 0)
-    if result.get("category") not in categories:
-        result["category"] = ""
-    return result
+# --- Step 2: SEO copy -------------------------------------------------------
+
+def normalize_copy(raw, title, photos, seo_cfg):
+    new_title = _trim(_scrub(raw.get("title")) or title, 80)
+    keyword = _trim(raw.get("focus_keyword"), 60).lower()
+    tags = [_trim(t, 30).lower() for t in raw.get("tags", []) if isinstance(t, str) and t.strip()]
+    raw_alts = raw.get("alts") if isinstance(raw.get("alts"), dict) else {}
+    alts = {}
+    for i, url in enumerate(photos, start=1):
+        alts[url] = _trim(_scrub(raw_alts.get(str(i))), 125) or new_title
+    return {
+        "focus_keyword": keyword,
+        "title": new_title,
+        "seo_title": _trim(_scrub(raw.get("seo_title")) or new_title, seo_cfg["title_max"]),
+        "meta_description": _trim(_scrub(raw.get("meta_description")), seo_cfg["meta_description_max"]),
+        "slug": slugify(raw.get("slug") or keyword or new_title),
+        "short_description": _trim(_scrub(raw.get("short_description")), 300),
+        "description_html": re.sub(r"<(p|li|h3)>\s+", r"<\1>", _scrub(_clean_html(raw.get("description_html")))),
+        "specs": [
+            {"name": _trim(s.get("name"), 40), "value": _trim(_scrub(s.get("value")), 120)}
+            for s in raw.get("specs", []) if isinstance(s, dict) and s.get("name") and s.get("value")
+        ][:8],
+        "tags": list(dict.fromkeys(tags))[: seo_cfg["tags_max"]],
+        "alts": alts,
+    }
+
+
+def write_seo(api_key, cfg, title, variants, specs, vision, photos):
+    """photos: the clean photo URLs in the order they will appear in the store."""
+    seo_cfg = cfg["seo"]
+    listing = "\n".join(f"{i}: {vision['shows'].get(u) or 'product photo'}" for i, u in enumerate(photos, start=1))
+    prompt = COPY_PROMPT.format(
+        store=_store(cfg), product_type=vision["product_type"] or "product", title=title,
+        variants=variants or "none", specs="; ".join(f"{n}: {v}" for n, v in specs) or "none",
+        facts="; ".join(vision["visible_facts"]) or "none", photos=listing or "none",
+        title_max=seo_cfg["title_max"], meta_max=seo_cfg["meta_description_max"],
+    )
+    raw = _parse_json(_call(api_key, cfg["ai"]["copy_model"], [{"type": "text", "text": prompt}], max_tokens=3000))
+    return normalize_copy(raw, title, photos, seo_cfg)
