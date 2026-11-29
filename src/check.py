@@ -1,8 +1,8 @@
 """'Test connections' workflow: checks every key and prints what to fix."""
-import os
+import json
 import sys
 
-from .util import load_config
+from .util import env, load_config
 
 results = []
 
@@ -21,20 +21,23 @@ def aliexpress():
     from .aliexpress import AliExpress, parse_search
     from .auth import ensure_token
     cfg = load_config()["store"]
-    ae = AliExpress(os.environ["AE_APP_KEY"], os.environ["AE_APP_SECRET"], ensure_token())
-    found = parse_search(ae.text_search("superhero keychain", cfg["ship_to_country"], cfg["currency"], 1, 5))
-    return f"search works, {len(found)} results"
+    ae = AliExpress(env("AE_APP_KEY"), env("AE_APP_SECRET"), ensure_token())
+    raw = ae.text_search("superhero keychain", cfg["ship_to_country"], cfg["currency"], 1, 5)
+    found = parse_search(raw)
+    if not found:
+        return "search answered but 0 products parsed; reply starts: " + json.dumps(raw)[:400]
+    return f"search works, {len(found)} results, e.g. {found[0]['title'][:60]!r}"
 
 
 def woocommerce():
     from .woo import Woo
-    woo = Woo(os.environ["WC_URL"], os.environ["WC_KEY"], os.environ["WC_SECRET"])
+    woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
     return f"{len(woo.categories())} product categories found"
 
 
 def sheet():
     from .sheet import Sheet
-    s = Sheet(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"], os.environ["SHEET_ID"])
+    s = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
     s.log("check", "Connection test OK")
     return "Review and Log tabs ready"
 
@@ -43,9 +46,9 @@ def ai_key():
     from .ai import _call_anthropic, _call_gemini
     cfg = load_config()["ai"]
     if cfg["provider"] == "gemini":
-        _call_gemini(os.environ["GEMINI_API_KEY"], cfg["model"], [("text", 'Reply with {"ok": true}')])
+        _call_gemini(env("GEMINI_API_KEY"), cfg["model"], [("text", 'Reply with {"ok": true}')])
     else:
-        _call_anthropic(os.environ["ANTHROPIC_API_KEY"], cfg["model"], [("text", "Say OK")])
+        _call_anthropic(env("ANTHROPIC_API_KEY"), cfg["model"], [("text", "Say OK")])
     return f"{cfg['provider']} key works"
 
 
