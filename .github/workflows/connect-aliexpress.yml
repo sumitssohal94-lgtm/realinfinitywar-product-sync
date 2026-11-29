@@ -1,0 +1,24 @@
+name: Connect AliExpress
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: "Paste the code from the address bar (it expires 3 minutes after you approve)"
+        required: true
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      AE_APP_KEY: ${{ vars.AE_APP_KEY }}
+      AE_APP_SECRET: ${{ secrets.AE_APP_SECRET }}
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      CODE: ${{ inputs.code }}
+    steps:
+      - run: echo "::add-mask::$CODE"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests PyYAML
+      - run: python -m src.auth exchange "$CODE"

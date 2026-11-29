@@ -1,0 +1,76 @@
+# ---------------------------------------------------------------
+# Rules for the product finder. Edit this file on GitHub
+# (pencil icon) to change what gets suggested and how it's priced.
+# Lines starting with # are notes and are ignored.
+# ---------------------------------------------------------------
+
+store:
+  description: >
+    realinfinitywar.com sells superhero and pop-culture fan merchandise:
+    apparel (t-shirts, hoodies, jackets, activewear, sleepwear), costumes
+    and masks, accessories (jewelry, keychains, caps, bags, wallets,
+    watches, socks) and collectibles (action figures, mugs, lamps,
+    magnets, posters).
+  currency: USD
+  ship_to_country: US        # prices and delivery times are checked for this country
+  language: en
+
+search:
+  # One AliExpress keyword search per line. Add, remove or change freely.
+  queries:
+    - superhero t-shirt
+    - superhero hoodie
+    - superhero keychain
+    - superhero action figure
+    - superhero mug
+    - superhero cosplay mask
+  sort_by: orders,desc       # best sellers first
+  pages_per_query: 1
+  page_size: 20
+  candidates_per_run: 25     # how many products get the full check each run
+  max_new_rows_per_run: 15   # most suggestions added to the sheet per run
+
+filters:
+  min_orders: 100
+  min_rating: 4.5            # out of 5
+  cost_min: 2.00             # AliExpress price, before shipping (USD)
+  cost_max: 60.00
+  max_delivery_days: 25
+  store_whitelist: []        # AliExpress store IDs to allow; empty = any store
+  store_blacklist: []        # AliExpress store IDs to never use
+  title_blocklist: [replica, "1:1", fake, counterfeit]
+  min_fit_score: 6           # AI's 0-10 rating of fit for the store
+  min_clean_images: 3        # products with fewer clean photos are skipped
+
+images:
+  max_gallery: 6             # main product photos
+  max_total: 12              # gallery + colour/variant photos
+
+pricing:
+  # base = AliExpress price + shipping. The first band whose
+  # max_base is >= base is used: price = base x multiplier + add
+  bands:
+    - {max_base: 5,    multiplier: 3.0, add: 2.00}
+    - {max_base: 15,   multiplier: 2.5, add: 0}
+    - {max_base: 40,   multiplier: 2.0, add: 0}
+    - {max_base: 9999, multiplier: 1.7, add: 0}
+  min_margin: 0.40           # price is never below base / (1 - 0.40)
+  min_price: 9.99
+  ending: 0.99               # prices end in .99
+  # Struck-through "was" price. Off by default: a made-up "was" price
+  # can break advertising rules in Canada and the US.
+  compare_at_multiplier: 0
+  # At upload, if AliExpress raised the price by more than this,
+  # the row is held for you to re-check instead of uploading.
+  cost_increase_tolerance: 0.10
+
+variants:
+  drop_attributes: ["Ships From"]           # hidden from customers
+  preferred_ship_from: ["China", "CN"]      # which warehouse to use when there's a choice
+
+upload:
+  status: draft              # draft = you press Publish in WooCommerce; publish = live immediately
+
+ai:
+  model: claude-haiku-5-5
+  max_images_per_product: 10
