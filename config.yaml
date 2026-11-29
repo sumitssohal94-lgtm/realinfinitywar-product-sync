@@ -33,7 +33,7 @@ search:
 filters:
   min_orders: 100
   min_rating: 4.5            # out of 5
-  cost_min: 2.00             # AliExpress price, before shipping (USD)
+  cost_min: 1.00             # AliExpress price, before shipping (USD)
   cost_max: 60.00
   max_delivery_days: 25
   store_whitelist: []        # AliExpress store IDs to allow; empty = any store

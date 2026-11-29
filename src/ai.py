@@ -106,13 +106,28 @@ def _fetch(url, max_side=1000):
     return "image/jpeg", base64.b64encode(buf.getvalue()).decode()
 
 
-def _call(api_key, model, content, max_tokens=4000):
+def _no_thinking(model):
+    """These models think before answering by default, which is billed as output.
+    The copy step doesn't need it; this is the documented way to turn it off."""
+    if model.startswith("claude-sonnet-5-5"):
+        return {"type": "between_tools"}
+    if model.startswith("claude-haiku-5-5"):
+        return {"type": "disabled"}
+    return None
+
+
+def _call(api_key, model, content, max_tokens=6000, think=True):
     body = {"model": model, "max_tokens": max_tokens, "messages": [{"role": "user", "content": content}]}
+    if not think and _no_thinking(model):
+        body["thinking"] = _no_thinking(model)
     headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
     for attempt in range(4):
         r = requests.post(API, timeout=240, headers=headers, json=body)
         if r.status_code in (429, 500, 502, 503, 529) and attempt < 3:
             time.sleep(10 * (attempt + 1))
+            continue
+        if r.status_code == 400 and "thinking" in body and "thinking" in r.text:
+            body.pop("thinking")  # this model doesn't accept the setting; use its default
             continue
         break
     if r.status_code != 200:
@@ -144,6 +159,15 @@ def _parse_json(text):
     text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M).strip()
     start, end = text.find("{"), text.rfind("}")
     return json.loads(text[start:end + 1])
+
+
+def _ask_json(api_key, model, content, **kwargs):
+    """Ask, and if the reply isn't valid JSON, ask once more."""
+    try:
+        return _parse_json(_call(api_key, model, content, **kwargs))
+    except (ValueError, RuntimeError) as first:
+        print(f"  ai reply unusable ({str(first)[:120]}); asking again")
+        return _parse_json(_call(api_key, model, content, **kwargs))
 
 
 def _scrub(text):
@@ -218,7 +242,7 @@ def inspect_photos(api_key, cfg, title, variants, price, categories, image_urls)
         sent[n] = url
         content.append({"type": "text", "text": f"Photo {n}:"})
         content.append({"type": "image", "source": {"type": "base64", "media_type": img[0], "data": img[1]}})
-    raw = _parse_json(_call(api_key, cfg["ai"]["vision_model"], content, max_tokens=2000))
+    raw = _ask_json(api_key, cfg["ai"]["vision_model"], content)
     return normalize_vision(raw, sent, categories)
 
 
@@ -259,5 +283,5 @@ def write_seo(api_key, cfg, title, variants, specs, vision, photos):
         facts="; ".join(vision["visible_facts"]) or "none", photos=listing or "none",
         title_max=seo_cfg["title_max"], meta_max=seo_cfg["meta_description_max"],
     )
-    raw = _parse_json(_call(api_key, cfg["ai"]["copy_model"], [{"type": "text", "text": prompt}], max_tokens=3000))
+    raw = _ask_json(api_key, cfg["ai"]["copy_model"], [{"type": "text", "text": prompt}], think=False)
     return normalize_copy(raw, title, photos, seo_cfg)
