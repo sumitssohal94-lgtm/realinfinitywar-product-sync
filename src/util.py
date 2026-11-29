@@ -82,3 +82,21 @@ def sheet_text(value):
     """Keep Google Sheets from turning text into numbers or formulas."""
     s = "" if value is None else str(value)
     return "'" + s if s[:1] in ("=", "+", "-", "@") or s.isdigit() else s
+
+
+def shape(obj, depth=0, max_depth=6):
+    """Compact outline of a JSON reply (keys, types, short samples) for the job log."""
+    pad = "  " * depth
+    if depth > max_depth:
+        return f"{pad}...\n"
+    if isinstance(obj, dict):
+        out = ""
+        for k, v in obj.items():
+            if isinstance(v, (dict, list)):
+                out += f"{pad}{k}: {type(v).__name__}[{len(v)}]\n" + shape(v, depth + 1, max_depth)
+            else:
+                out += f"{pad}{k}: {str(v)[:70]!r}\n"
+        return out
+    if isinstance(obj, list):
+        return shape(obj[0], depth, max_depth) if obj else ""
+    return f"{pad}{str(obj)[:70]!r}\n"

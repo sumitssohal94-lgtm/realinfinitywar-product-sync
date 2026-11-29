@@ -24,7 +24,7 @@ search:
     - superhero action figure
     - superhero mug
     - superhero cosplay mask
-  sort_by: orders,desc       # best sellers first
+  sort_by: ""                # "" = AliExpress's own relevance order; orders,desc = best sellers first
   pages_per_query: 1
   page_size: 20
   candidates_per_run: 25     # how many products get the full check each run

@@ -11,12 +11,14 @@ from .aliexpress import (AliExpress, parse_freight, parse_product, parse_search,
 from .auth import ensure_token
 from .pricing import margin, price_for
 from .sheet import DrySheet, Sheet
-from .util import dump_debug, env, load_config, sheet_text
+from .util import dump_debug, env, load_config, shape, sheet_text
 from .woo import Woo
 
 
 class Skip(Exception):
-    pass
+    def __init__(self, reason, detail=""):
+        super().__init__(reason)
+        self.detail = detail
 
 
 def variant_summary(skus):
@@ -47,6 +49,8 @@ def evaluate(ae, cfg, candidate, categories, api_key, debug_count):
     raw = ae.product_get(pid, store["ship_to_country"], store["currency"], store["language"])
     if debug_count < 3:
         dump_debug(f"product_{pid}", raw)
+    if debug_count == 0 and env("DRY_RUN", required=False):
+        print("--- outline of the first product reply ---\n" + shape(raw))
     p = parse_product(raw)
     p["product_id"] = p["product_id"] or pid
 
@@ -60,23 +64,28 @@ def evaluate(ae, cfg, candidate, categories, api_key, debug_count):
         raise Skip("store blacklisted")
     rating = p["rating"] if p["rating"] is not None else candidate["rating"]
     if rating is not None and rating < f["min_rating"]:
-        raise Skip("rating too low")
+        raise Skip("rating too low", f"rating {rating}")
     orders = p["orders"] if p["orders"] is not None else candidate["orders"]
     if orders is not None and orders < f["min_orders"]:
-        raise Skip("too few orders")
+        raise Skip("too few orders", f"orders {orders}")
 
     skus = select_skus(p["skus"], cfg)
     if not skus:
         raise Skip("out of stock")
     cheapest = min(skus, key=lambda s: s["price"])
     if not f["cost_min"] <= cheapest["price"] <= f["cost_max"]:
-        raise Skip("cost outside range")
+        raise Skip("cost outside range", f"cost {cheapest['price']}")
 
     try:
         freight_raw = ae.freight(pid, cheapest["sku_id"], store["ship_to_country"], store["currency"])
         if debug_count < 3:
             dump_debug(f"freight_{pid}", freight_raw)
-        ship = pick_shipping(parse_freight(freight_raw), f["max_delivery_days"])
+        options = parse_freight(freight_raw)
+        if env("DRY_RUN", required=False):
+            print(f"  shipping options: {options[:4]}")
+            if not options:
+                print("--- outline of the shipping reply ---\n" + shape(freight_raw))
+        ship = pick_shipping(options, f["max_delivery_days"])
     except Exception as e:
         print(f"  freight lookup failed for {pid}: {e}")
         ship = None
@@ -97,12 +106,12 @@ def evaluate(ae, cfg, candidate, categories, api_key, debug_count):
     # Step 1 (cheap): photos and fit.
     vision = ai.inspect_photos(api_key, cfg, p["title"], variants, price, categories, to_check)
     if vision["fit_score"] < f["min_fit_score"]:
-        raise Skip("low fit score")
+        raise Skip("low fit score", f"fit {vision['fit_score']}: {vision['fit_reason']}")
     clean = vision["clean_images"]
     gallery = [u for u in clean if u in p["images"]][: cfg["images"]["max_gallery"]]
     clean_variants = [u for u in clean if u in variant_images and u not in gallery]
     if len(gallery) + len(clean_variants) < f["min_clean_images"]:
-        raise Skip("not enough clean photos")
+        raise Skip("not enough clean photos", f"{len(clean)} clean of {vision['photos_checked']}")
     if not gallery:
         gallery, clean_variants = clean_variants[:1], clean_variants[1:]
 
@@ -170,7 +179,7 @@ def run(cfg, sheet):
         found = []
         for page in range(1, settings["pages"] + 1):
             raw = ae.text_search(query, store["ship_to_country"], store["currency"], page,
-                                 search["page_size"], search.get("sort_by"))
+                                 search["page_size"], search.get("sort_by") or None)
             if qi == 0 and page == 1:
                 dump_debug("search_first_query", raw)
             items = parse_search(raw)
@@ -196,6 +205,7 @@ def run(cfg, sheet):
             rows.append(evaluate(ae, cfg, cand, categories, api_key, n))
         except Skip as s:
             reasons[str(s)] += 1
+            print(f"  skipped: {s} ({s.detail})" if s.detail else f"  skipped: {s}")
         except Exception as e:
             reasons["error"] += 1
             print(f"  error: {e}")
@@ -203,9 +213,10 @@ def run(cfg, sheet):
     sheet.add_rows(rows)
     skipped = ", ".join(f"{k}: {v}" for k, v in reasons.most_common()) or "none"
     checks = sum(u["calls"] for u in ai.USAGE.values())
+    usage = "; ".join(f"{m}: {u['input']} in, {u['output']} out" for m, u in ai.USAGE.items())
     sheet.log("find", f"Searched: {'; '.join(settings['queries'])}. {len(seen)} new search results, "
                       f"{len(rows)} added to Review. Skipped - {skipped}. "
-                      f"AI calls: {checks}, about ${ai.cost_usd():.2f}")
+                      f"AI calls: {checks}, about ${ai.cost_usd():.2f} ({usage})")
 
 
 if __name__ == "__main__":

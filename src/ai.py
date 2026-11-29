@@ -122,7 +122,14 @@ def _call(api_key, model, content, max_tokens=4000):
     used["input"] += data.get("usage", {}).get("input_tokens", 0)
     used["output"] += data.get("usage", {}).get("output_tokens", 0)
     used["calls"] += 1
-    return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+    text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+    kinds = ",".join(sorted({b.get("type", "?") for b in data.get("content", [])}))
+    usage = data.get("usage", {})
+    print(f"  ai {model}: in={usage.get('input_tokens')} out={usage.get('output_tokens')} "
+          f"stop={data.get('stop_reason')} blocks={kinds}")
+    if "{" not in text:
+        raise RuntimeError(f"AI reply had no JSON (stop={data.get('stop_reason')}): {text[:160]!r}")
+    return text
 
 
 def cost_usd():
