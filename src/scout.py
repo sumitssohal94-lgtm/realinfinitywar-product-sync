@@ -76,7 +76,7 @@ def evaluate(ae, cfg, candidate, categories, api_key, debug_count):
                 variant_images.append(prop["image"])
     to_check = list(dict.fromkeys(p["images"] + variant_images))[: cfg["ai"]["max_images_per_product"]]
 
-    review = ai.review(api_key, cfg["ai"]["model"], store["description"], p["title"],
+    review = ai.review(cfg["ai"]["provider"], api_key, cfg["ai"]["model"], store["description"], p["title"],
                        variant_summary(skus), price, categories, to_check)
     if review["fit_score"] < f["min_fit_score"]:
         raise Skip("low fit score")
@@ -134,7 +134,7 @@ def run(cfg, sheet):
     ae = AliExpress(env("AE_APP_KEY"), env("AE_APP_SECRET"), ensure_token())
     woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
     categories = sorted({c["name"] for c in woo.categories() if c["name"] != "Uncategorized"})
-    api_key = env("ANTHROPIC_API_KEY")
+    api_key = env("GEMINI_API_KEY" if cfg["ai"]["provider"] == "gemini" else "ANTHROPIC_API_KEY")
 
     known = sheet.product_ids()
     pool = {}

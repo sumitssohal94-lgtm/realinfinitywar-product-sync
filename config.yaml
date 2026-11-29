@@ -72,5 +72,8 @@ upload:
   status: draft              # draft = you press Publish in WooCommerce; publish = live immediately
 
 ai:
-  model: claude-haiku-5-5
+  # gemini = Google's free tier (no cost; Google may use the product
+  # photos and titles sent to it to improve its models). anthropic = paid Claude API.
+  provider: gemini
+  model: gemini-2.5-flash
   max_images_per_product: 10

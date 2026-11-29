@@ -1,11 +1,17 @@
-"""Fit scoring, copywriting and watermark check with Claude (vision)."""
+"""Fit scoring, copywriting and watermark check with a vision AI model.
+
+provider "gemini" (default) uses Google's free Gemini API tier;
+provider "anthropic" uses the paid Claude API.
+"""
 import base64
 import json
 import re
+import time
 
 import requests
 
-API = "https://api.anthropic.com/v1/messages"
+ANTHROPIC_API = "https://api.anthropic.com/v1/messages"
+GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 OK_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 EXT_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
 
@@ -64,11 +70,50 @@ def _parse_json(text):
     return json.loads(text[start:end + 1])
 
 
-def review(api_key, model, store_description, title, variants, price, categories, image_urls):
-    content = [{"type": "text", "text": PROMPT.format(
+def _call_anthropic(api_key, model, parts):
+    content = []
+    for kind, value in parts:
+        if kind == "text":
+            content.append({"type": "text", "text": value})
+        else:
+            content.append({"type": "image", "source": {"type": "base64", "media_type": value[0], "data": value[1]}})
+    r = requests.post(ANTHROPIC_API, timeout=180, headers={
+        "x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json",
+    }, json={"model": model, "max_tokens": 1500, "messages": [{"role": "user", "content": content}]})
+    if r.status_code != 200:
+        raise RuntimeError(f"AI request failed ({r.status_code}): {r.text[:300]}")
+    return "".join(b.get("text", "") for b in r.json().get("content", []))
+
+
+def _call_gemini(api_key, model, parts):
+    gparts = []
+    for kind, value in parts:
+        if kind == "text":
+            gparts.append({"text": value})
+        else:
+            gparts.append({"inline_data": {"mime_type": value[0], "data": value[1]}})
+    body = {"contents": [{"role": "user", "parts": gparts}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2}}
+    for attempt in range(4):
+        r = requests.post(GEMINI_API.format(model=model), timeout=180,
+                          headers={"x-goog-api-key": api_key, "content-type": "application/json"}, json=body)
+        if r.status_code == 429 and attempt < 3:  # free-tier per-minute limit
+            time.sleep(30 * (attempt + 1))
+            continue
+        break
+    if r.status_code != 200:
+        raise RuntimeError(f"AI request failed ({r.status_code}): {r.text[:300]}")
+    candidates = r.json().get("candidates") or []
+    if not candidates:
+        raise RuntimeError(f"AI returned no answer: {r.text[:300]}")
+    return "".join(p.get("text", "") for p in candidates[0].get("content", {}).get("parts", []))
+
+
+def review(provider, api_key, model, store_description, title, variants, price, categories, image_urls):
+    parts = [("text", PROMPT.format(
         store=" ".join(store_description.split()), title=title, variants=variants or "none",
         price=price, categories="\n".join(f"- {c}" for c in categories) or "(none)",
-    )}]
+    ))]
     sent = {}
     for url in image_urls:
         img = _fetch(url)
@@ -76,16 +121,11 @@ def review(api_key, model, store_description, title, variants, price, categories
             continue
         n = len(sent) + 1
         sent[n] = url
-        content.append({"type": "text", "text": f"Photo {n}:"})
-        content.append({"type": "image", "source": {"type": "base64", "media_type": img[0], "data": img[1]}})
+        parts.append(("text", f"Photo {n}:"))
+        parts.append(("image", img))
 
-    r = requests.post(API, timeout=180, headers={
-        "x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json",
-    }, json={"model": model, "max_tokens": 1500, "messages": [{"role": "user", "content": content}]})
-    if r.status_code != 200:
-        raise RuntimeError(f"AI request failed ({r.status_code}): {r.text[:300]}")
-    text = "".join(b.get("text", "") for b in r.json().get("content", []))
-    result = _parse_json(text)
+    call = _call_gemini if provider == "gemini" else _call_anthropic
+    result = _parse_json(call(api_key, model, parts))
 
     verdicts = {int(i.get("n", 0)): str(i.get("verdict", "")).lower() for i in result.get("images", []) if isinstance(i, dict)}
     result["clean_images"] = [url for n, url in sent.items() if verdicts.get(n) == "clean"]

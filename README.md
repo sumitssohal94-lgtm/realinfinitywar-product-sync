@@ -38,7 +38,7 @@ Repo **Settings > Secrets and variables > Actions**:
 | AE_APP_SECRET | Secret | AliExpress App Secret |
 | WC_URL | Variable | `https://realinfinitywar.com` |
 | WC_KEY / WC_SECRET | Secret | WooCommerce REST API key (Read/Write) |
-| ANTHROPIC_API_KEY | Secret | AI key for scoring and photo checks |
+| GEMINI_API_KEY | Secret | Free Google AI Studio key for scoring and photo checks |
 | GOOGLE_SERVICE_ACCOUNT_JSON | Secret | Google service account key (whole JSON) |
 | SHEET_ID | Variable | The ID in the Google Sheet's address |
 | GH_PAT | Secret | Fine-grained GitHub token for this repo with *Secrets* and *Variables* read/write; lets the jobs save and renew the AliExpress token |
@@ -51,7 +51,7 @@ Then run **Actions > Test connections**. Every line should say OK.
 
 ## Data rule
 
-Only product data (titles, prices, photos, stock) goes to Google Sheets and the AI. Never put AliExpress customer, order or seller personal data into those services. That's a condition of the AliExpress data agreement.
+Only product data (titles, prices, photos, stock) goes to Google Sheets and the AI. On Gemini's free tier Google may use that product data to improve its models. Never put AliExpress customer, order or seller personal data into those services. That's a condition of the AliExpress data agreement.
 
 ## First runs
 

@@ -2,8 +2,6 @@
 import os
 import sys
 
-import requests
-
 from .util import load_config
 
 results = []
@@ -41,20 +39,19 @@ def sheet():
     return "Review and Log tabs ready"
 
 
-def anthropic():
-    r = requests.post("https://api.anthropic.com/v1/messages", timeout=60, headers={
-        "x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-    }, json={"model": load_config()["ai"]["model"], "max_tokens": 5,
-             "messages": [{"role": "user", "content": "Say OK"}]})
-    if r.status_code != 200:
-        raise RuntimeError(f"{r.status_code}: {r.text[:200]}")
-    return "AI key works"
+def ai_key():
+    from .ai import _call_anthropic, _call_gemini
+    cfg = load_config()["ai"]
+    if cfg["provider"] == "gemini":
+        _call_gemini(os.environ["GEMINI_API_KEY"], cfg["model"], [("text", 'Reply with {"ok": true}')])
+    else:
+        _call_anthropic(os.environ["ANTHROPIC_API_KEY"], cfg["model"], [("text", "Say OK")])
+    return f"{cfg['provider']} key works"
 
 
 if __name__ == "__main__":
     check("Google Sheet", sheet)
     check("WooCommerce", woocommerce)
-    check("AI (Anthropic)", anthropic)
+    check("AI", ai_key)
     check("AliExpress", aliexpress)
     sys.exit(0 if all(results) else 1)

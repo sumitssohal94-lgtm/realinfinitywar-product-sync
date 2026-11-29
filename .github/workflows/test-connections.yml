@@ -17,6 +17,7 @@ jobs:
       WC_URL: ${{ vars.WC_URL }}
       WC_KEY: ${{ secrets.WC_KEY }}
       WC_SECRET: ${{ secrets.WC_SECRET }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
       SHEET_ID: ${{ vars.SHEET_ID }}
