@@ -151,6 +151,10 @@ class Catalog:
         self.companions = companions(*habits) if habits else {}
         self.paths = category_paths(categories, rules.get("never_use") or [])   # what the AI may choose from
         self.all_paths = category_paths(categories)                              # what you may type in the sheet
+        self.category_terms = {c["id"]: c for c in categories}
+        self.tag_terms = {}
+        for t in tags:                                   # most used first, so the main spelling wins
+            self.tag_terms.setdefault(tag_key(t.get("name")), t)
         named = [(term_name(t), t.get("count") or 0) for t in tags]
         never = {tag_key(n) for n in (cfg.get("tags") or {}).get("never") or []}
         self.tags = [n for n, _ in named if n]

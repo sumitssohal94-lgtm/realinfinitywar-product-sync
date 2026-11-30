@@ -19,6 +19,7 @@ class Woo:
         self.query_auth = False  # some hosts strip the auth header
         self._seo = None
         self._tags = None
+        self._products = None
 
     def _req(self, method, path, params=None, json_body=None, timeout=60, retry=True):
         for attempt in range(3):
@@ -70,17 +71,27 @@ class Woo:
                 return tags
             page += 1
 
-    def tag_habits(self, max_pages=40):
+    def all_products(self, max_pages=60):
+        """Every product in the store, with just the fields the tag and duplicate checks need.
+        Read once per run."""
+        if self._products is None:
+            found = []
+            for page in range(1, max_pages + 1):
+                batch = self._req("GET", "products", params={
+                    "per_page": 100, "page": page, "_fields": "id,name,permalink,status,sku,tags,categories,images"})
+                found.extend(batch)
+                if len(batch) < 100:
+                    break
+            self._products = found
+        return self._products
+
+    def tag_habits(self):
         """How the store's own products combine tags: (products per tag, products per pair of tags)."""
         totals, pairs = Counter(), Counter()
-        for page in range(1, max_pages + 1):
-            batch = self._req("GET", "products", params={"per_page": 100, "page": page, "_fields": "id,tags"})
-            for product in batch:
-                names = sorted({t["name"] for t in product.get("tags") or []})
-                totals.update(names)
-                pairs.update((a, b) for a in names for b in names if a != b)
-            if len(batch) < 100:
-                break
+        for product in self.all_products():
+            names = sorted({t["name"] for t in product.get("tags") or []})
+            totals.update(names)
+            pairs.update((a, b) for a in names for b in names if a != b)
         return totals, pairs
 
     def currency(self):

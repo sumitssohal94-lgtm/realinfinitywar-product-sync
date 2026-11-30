@@ -106,8 +106,8 @@ if __name__ == "__main__":
         catalog()
         sys.exit(0)
     if env("SHOW_PROBE", required=False):
-        from .probe import main as probe
-        probe()
+        from . import probe
+        (probe.photos_report if env("SHOW_PROBE") == "photos" else probe.main)()
         sys.exit(0)
     check("Google Sheet", sheet)
     check("WooCommerce", woocommerce)

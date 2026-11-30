@@ -7,16 +7,17 @@ on:
         type: boolean
         default: false
       probe:
-        description: "Instead of testing, report facts about the store's existing products"
-        type: boolean
-        default: false
+        description: "Instead of testing, report on the store's existing products (facts) or their photo index (photos)"
+        type: choice
+        options: ["no", "facts", "photos"]
+        default: "no"
 concurrency:
   group: check
   cancel-in-progress: false
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     env:
       AE_APP_KEY: ${{ vars.AE_APP_KEY }}
       AE_APP_SECRET: ${{ secrets.AE_APP_SECRET }}
@@ -31,7 +32,7 @@ jobs:
       SHEET_ID: ${{ vars.SHEET_ID }}
       GH_TOKEN: ${{ secrets.GH_PAT }}
       SHOW_CATALOG: ${{ inputs.catalog && '1' || '' }}
-      SHOW_PROBE: ${{ inputs.probe && '1' || '' }}
+      SHOW_PROBE: ${{ inputs.probe != 'no' && inputs.probe || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

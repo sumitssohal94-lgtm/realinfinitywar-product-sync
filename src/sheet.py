@@ -5,17 +5,21 @@ from datetime import datetime, timezone
 import gspread
 from google.oauth2.service_account import Credentials
 
-from .util import dump_debug
+from .util import dump_debug, sheet_text
 
 HEADERS = [
-    "Approve", "Status", "Image", "Title", "Price", "Cost+Ship", "Margin", "Fit",
+    "Approve", "Reject", "Status", "Image", "Title", "Price", "Cost+Ship", "Margin", "Fit",
     "Orders", "Rating", "Store", "Clean photos", "Brand risk", "AI note",
     "SEO title", "Meta description", "Keyword",
-    "AliExpress", "Product ID", "Category", "Tags", "Store link", "Found", "Data",
+    "AliExpress", "Product ID", "Category", "Tags", "Similar in store", "Store link", "Found", "Data",
 ]
 COL = {h: i + 1 for i, h in enumerate(HEADERS)}
 WIDTHS = {"Image": 110, "Title": 260, "AI note": 220, "SEO title": 260, "Meta description": 340, "Keyword": 160,
-          "Category": 240, "Tags": 220}
+          "Category": 240, "Tags": 220, "Similar in store": 150}
+# Everything the finder has ever suggested, and what you rejected. Its memory.
+HISTORY = ["When (UTC)", "Event", "Product ID", "Title", "AliExpress", "Photo fingerprints"]
+# Fingerprints of the photos of the products already in the store (hidden tab).
+INDEX = ["Product", "Name", "Link", "Photos", "Fingerprints"]
 
 
 def _letter(n):
@@ -37,10 +41,13 @@ class Sheet:
         creds = Credentials.from_service_account_info(
             json.loads(service_account_json), scopes=["https://www.googleapis.com/auth/spreadsheets"])
         self.book = gspread.authorize(creds).open_by_key(sheet_id)
-        self._add_new_columns()
+        added = self._add_new_columns()
         self.review = self._tab("Review", HEADERS, setup=self._format_review)
         self.logtab = self._tab("Log", ["Time (UTC)", "Job", "Message"])
+        self.historytab = self._tab("History", HISTORY)
         self._tidy()
+        if added:
+            self._tick_boxes()
 
     def _tab(self, title, headers, setup=None):
         try:
@@ -64,26 +71,39 @@ class Sheet:
             return
         header = ws.row_values(1)
         if "Product ID" not in header:
-            return
+            return False
         inserts = []
         for i, name in enumerate(HEADERS):
             if i < len(header) and header[i] == name:
                 continue
             if name in header:
-                return                                   # columns were moved by hand; leave the sheet alone
+                return False                             # columns were moved by hand; leave the sheet alone
             inserts.append({"insertDimension": {
                 "range": {"sheetId": ws.id, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1},
                 "inheritFromBefore": i > 0}})
             header.insert(i, name)
         if inserts:
-            self.book.batch_update({"requests": inserts + [_width(ws.id, COL[n] - 1, px) for n, px in WIDTHS.items()]})
+            freeze = {"updateSheetProperties": {
+                "properties": {"sheetId": ws.id, "gridProperties": {"frozenColumnCount": COL["Title"]}},
+                "fields": "gridProperties.frozenColumnCount"}}
+            self.book.batch_update({"requests": inserts + [freeze] + [_width(ws.id, COL[n] - 1, px) for n, px in WIDTHS.items()]})
             ws.update(values=[HEADERS], range_name="A1")
+        return bool(inserts)
+
+    def _tick_boxes(self):
+        """Give the rows already in the sheet tick boxes in the Approve and Reject columns."""
+        used, _ = self._product_rows()
+        if used:
+            self.book.batch_update({"requests": [{"setDataValidation": {
+                "range": {"sheetId": self.review.id, "startRowIndex": 1, "endRowIndex": max(used),
+                          "startColumnIndex": COL["Approve"] - 1, "endColumnIndex": COL["Reject"]},
+                "rule": {"condition": {"type": "BOOLEAN"}}}}]})
 
     def _format_review(self, ws):
         sid = ws.id
         data_col = COL["Data"] - 1
         requests_ = [
-            {"updateSheetProperties": {"properties": {"sheetId": sid, "gridProperties": {"frozenRowCount": 1, "frozenColumnCount": 4}},
+            {"updateSheetProperties": {"properties": {"sheetId": sid, "gridProperties": {"frozenRowCount": 1, "frozenColumnCount": COL["Title"]}},
                                        "fields": "gridProperties.frozenRowCount,gridProperties.frozenColumnCount"}},
             {"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": data_col, "endIndex": data_col + 1},
                                            "properties": {"hiddenByUser": True}, "fields": "hiddenByUser"}},
@@ -161,7 +181,7 @@ class Sheet:
         sid = self.review.id
         self.book.batch_update({"requests": [
             {"setDataValidation": {"range": {"sheetId": sid, "startRowIndex": start - 1, "endRowIndex": end,
-                                             "startColumnIndex": 0, "endColumnIndex": 1},
+                                             "startColumnIndex": COL["Approve"] - 1, "endColumnIndex": COL["Reject"]},
                                    "rule": {"condition": {"type": "BOOLEAN"}}}},
             {"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "ROWS", "startIndex": start - 1, "endIndex": end},
                                            "properties": {"pixelSize": 100}, "fields": "pixelSize"}},
@@ -169,6 +189,69 @@ class Sheet:
                             "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE"}},
                             "fields": "userEnteredFormat.wrapStrategy,userEnteredFormat.verticalAlignment"}},
         ]})
+
+    def take_rejected(self):
+        """The rows you ticked Reject on. They are removed from Review and returned, so the
+        caller can note them in History. A row with both boxes ticked is left for you to fix,
+        and a product already uploaded stays where it is."""
+        taken, unclear = [], []
+        for n, r in self.rows():
+            if not r["Product ID"] or r["Reject"].upper() != "TRUE":
+                continue
+            if r["Approve"].upper() == "TRUE":
+                unclear.append(n)
+            elif not r["Status"].upper().startswith(("UPLOADED", "UPLOADING", "ALREADY IN STORE")):
+                taken.append((n, r))
+        for n in unclear:
+            self.set(n, {"Status": "CHECK: Approve and Reject are both ticked. Untick one."})
+        if taken:
+            self.book.batch_update({"requests": [
+                {"deleteDimension": {"range": {"sheetId": self.review.id, "dimension": "ROWS",
+                                                "startIndex": n - 1, "endIndex": n}}}
+                for n, _ in sorted(taken, reverse=True)]})        # bottom-up, so row numbers stay valid
+        return [r for _, r in taken]
+
+    # --- memory: History and the store's photo index -------------------
+    @staticmethod
+    def _append(ws, rows, how="USER_ENTERED"):
+        start = len(ws.get_all_values()) + 1
+        if start + len(rows) - 1 > ws.row_count:
+            ws.add_rows(start + len(rows) - 1 - ws.row_count)
+        ws.update(values=rows, range_name=f"A{start}", value_input_option=how)
+
+    def history(self):
+        values = self.historytab.get_all_values()[1:]
+        return [dict(zip(HISTORY, row + [""] * (len(HISTORY) - len(row)))) for row in values if any(row)]
+
+    def add_history(self, events):
+        """events: [{"Event": "SUGGESTED" or "REJECTED", "Product ID", "Title", "Photo fingerprints"}]"""
+        if not events:
+            return
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+        self._append(self.historytab, [[
+            stamp, e["Event"], "'" + str(e["Product ID"]), sheet_text(e.get("Title", "")),
+            f"https://www.aliexpress.com/item/{e['Product ID']}.html", e.get("Photo fingerprints", ""),
+        ] for e in events])
+
+    def store_index(self):
+        """{store product ID: {"key": which photos were fingerprinted, "prints": [...]}}"""
+        try:
+            values = self.book.worksheet("Store index").get_all_values()[1:]
+        except gspread.WorksheetNotFound:
+            return {}
+        return {row[0]: {"key": row[3], "prints": row[4].split()} for row in values if len(row) >= 5 and row[0]}
+
+    def save_store_index(self, rows):
+        try:
+            ws = self.book.worksheet("Store index")
+            ws.clear()
+        except gspread.WorksheetNotFound:
+            ws = self.book.add_worksheet(title="Store index", rows=len(rows) + 1, cols=len(INDEX))
+            self.book.batch_update({"requests": [{"updateSheetProperties": {
+                "properties": {"sheetId": ws.id, "hidden": True}, "fields": "hidden"}}]})
+        if ws.row_count < len(rows) + 1:
+            ws.add_rows(len(rows) + 1 - ws.row_count)
+        ws.update(values=[INDEX] + rows, range_name="A1", value_input_option="RAW")
 
     def set(self, row_number, fields):
         """fields: {"Status": "...", "Store link": "..."}"""
@@ -186,13 +269,34 @@ class Sheet:
 
 
 class DrySheet:
-    """Stand-in used by test runs: nothing is written to Google Sheets."""
+    """Stand-in used by test runs. It reads the real sheet, so a test sees the same products
+    and memory a real run would, but nothing is written to Review or History. (The store's
+    photo index is still saved: it only describes the store, and saves the next run the work.)"""
+
+    def __init__(self, real=None):
+        self.real = real
 
     def rows(self):
-        return []
+        return self.real.rows() if self.real else []
 
     def product_ids(self):
-        return set()
+        return self.real.product_ids() if self.real else set()
+
+    def take_rejected(self):
+        return []
+
+    def history(self):
+        return self.real.history() if self.real else []
+
+    def add_history(self, events):
+        print(f"(test run: {len(events)} History lines not written)")
+
+    def store_index(self):
+        return self.real.store_index() if self.real else {}
+
+    def save_store_index(self, rows):
+        if self.real:
+            self.real.save_store_index(rows)
 
     def add_rows(self, rows):
         dump_debug("rows", rows)
@@ -200,7 +304,8 @@ class DrySheet:
             data = json.loads(r["Data"])
             print("=" * 78)
             for label in ("Title", "Price", "Cost+Ship", "Margin", "Fit", "Orders", "Rating", "Clean photos",
-                          "Brand risk", "AI note", "Category", "Tags", "Keyword", "SEO title", "Meta description"):
+                          "Brand risk", "AI note", "Category", "Tags", "Similar in store", "Keyword", "SEO title",
+                          "Meta description"):
                 print(f"{label:17}: {str(r.get(label, '')).lstrip(chr(39)).replace(chr(10), ' | ')}")
             print(f"{'URL slug':17}: {data['seo']['slug']}")
             print(f"{'Short description':17}: {data['seo']['short_description']}")
