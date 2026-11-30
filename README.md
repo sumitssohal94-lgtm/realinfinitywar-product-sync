@@ -33,6 +33,7 @@ Each product is filed the way the store already files things.
 
 - **Category.** Claude picks from the store's own categories, by full path, for example `Men > Topwear > Tshirts`. Something for anyone goes in both its Men and its Women category, as the store's existing products do. In the sheet the Category cell has one path per line; change it if you disagree.
 - **Tags.** Universe (`MARVEL`, `DC`), team (`Avengers`, `Justice League`, `X-MEN`), every character shown, and anything else shoppers browse by: the film or series, a feature such as `Glow in the Dark`, an occasion such as `Halloween`. A tag the store already has is reused in the store's spelling, so "Spider-Man" becomes the existing `Spiderman` tag instead of a second one. A new tag is created only when the store has none for it. In the sheet the Tags cell is a comma-separated list; change it freely.
+- **Universe and team follow your own products.** Each run reads how the store's existing products are tagged. If most products tagged `Spiderman` also carry `MARVEL` and `Avengers`, a new Spiderman product gets both; `Deadpool` gets `MARVEL` only, because that's how the store tags Deadpool. A tag needs 10 products behind it before anything is learned from it.
 - Product type (keychain, t-shirt) is the category's job, so it isn't repeated as a tag.
 
 `config.yaml` has a `categories` and a `tags` section: categories Claude must never pick, categories or tags to add to every product, and tags never to use.

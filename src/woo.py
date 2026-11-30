@@ -83,6 +83,28 @@ class Woo:
                 break
         return totals, pairs
 
+    def currency(self):
+        return self._req("GET", "data/currencies/current").get("code", "")
+
+    def price_points(self, max_pages=40):
+        """Prices of the published products, grouped by category ID. Used to compare pricing rules
+        with what the store charges today."""
+        by_category = {}
+        for page in range(1, max_pages + 1):
+            batch = self._req("GET", "products", params={"per_page": 100, "page": page, "status": "publish",
+                                                         "_fields": "id,price,categories"})
+            for product in batch:
+                try:
+                    price = float(product.get("price") or 0)
+                except ValueError:
+                    continue
+                if price > 0:
+                    for c in product.get("categories") or []:
+                        by_category.setdefault(c["id"], []).append(price)
+            if len(batch) < 100:
+                break
+        return by_category
+
     def seo_plugin(self):
         """Which SEO plugin the store runs: yoast, rankmath, seopress, aioseo or none."""
         if self._seo is None:

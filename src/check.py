@@ -76,6 +76,17 @@ def catalog():
     print("CATEGORIES THE AI MAY USE: " + " | ".join(f"{p} ({counts[i]})" for p, i in catalog.paths.items()))
     print("CATEGORIES LEFT OUT: " + " | ".join(sorted(set(catalog_all(cats)) - set(catalog.paths))))
     print(f"TAGS ({len(tags)}): " + " | ".join(f"{t['name']} ({t['count']})" for t in tags[:150]))
+    points = woo.price_points()
+    paths = {i: p for p, i in catalog.all_paths.items()}
+
+    def spread(prices):
+        prices = sorted(prices)
+        pick = lambda q: prices[min(len(prices) - 1, int(q * len(prices)))]
+        return f"n={len(prices)} low={prices[0]:.2f} q1={pick(0.25):.2f} median={pick(0.5):.2f} q3={pick(0.75):.2f} high={prices[-1]:.2f}"
+
+    print(f"CURRENCY: {woo.currency()}")
+    print("PRICES TODAY: " + " | ".join(f"{paths[i]}: {spread(v)}" for i, v in sorted(points.items(), key=lambda kv: paths.get(kv[0], "~"))
+                                        if i in paths and len(v) >= 8))
 
 
 def catalog_all(cats):
