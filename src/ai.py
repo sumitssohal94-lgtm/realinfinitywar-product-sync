@@ -78,8 +78,8 @@ Reply with JSON only, no other text:
  "meta_description": "140-{meta_max} characters, contains the focus keyword once, one concrete detail, ends with a short call to action",
  "slug": "3-6 lowercase words joined by hyphens, contains the focus keyword",
  "short_description": "1-2 sentences, at most 220 characters, plain text",
- "description_html": "150-220 words: <p>opening paragraph</p><h3>Features</h3><ul>4-6 <li> items</ul><h3>Details</h3><ul><li> items from the specs</ul>. Only these tags: p, h3, ul, li, strong.",
- "specs": [{{"name": "Material", "value": "..."}}] (up to 8 useful, cleaned-up specs; skip brand, origin and model numbers),
+ "description_html": "150-220 words: <p>opening paragraph</p><h3>Features</h3><ul>4-6 <li> items</ul><h3>Details</h3><ul><li> items, the same shopper-relevant specs as below</ul>. Only these tags: p, h3, ul, li, strong.",
+ "specs": [{{"name": "Material", "value": "..."}}] (up to 6 specs a shopper cares about: material, size, dimensions, weight, colour, pattern, closure, fit, age group. Leave out brand, origin, model numbers, item type, condition, packaging, certifications, chemical or electrical notes, and anything valued "none" or "no"),
  "tags": ["4-6 lowercase search tags"],
  "alts": {{"1": "caption for photo 1, at most 110 characters"}} (one entry per photo listed above)
 }}"""

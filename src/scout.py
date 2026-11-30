@@ -43,7 +43,7 @@ def run_settings(cfg):
     return {"queries": queries, "rows": rows, "candidates": candidates, "pages": pages}
 
 
-def evaluate(ae, cfg, candidate, categories, api_key, debug_count):
+def evaluate(ae, cfg, candidate, categories, api_key, debug_count, seen_listings):
     f, store = cfg["filters"], cfg["store"]
     pid = candidate["product_id"]
     raw = ae.product_get(pid, store["ship_to_country"], store["currency"], store["language"])
@@ -68,6 +68,11 @@ def evaluate(ae, cfg, candidate, categories, api_key, debug_count):
     orders = p["orders"] if p["orders"] is not None else candidate["orders"]
     if orders is not None and orders < f["min_orders"]:
         raise Skip("too few orders", f"orders {orders}")
+
+    # The same item is often listed by several sellers with the same title or photo.
+    fingerprints = {" ".join(title_lower.split())} | set(p["images"][:1])
+    if fingerprints & seen_listings:
+        raise Skip("same product as another listing")
 
     skus = select_skus(p["skus"], cfg)
     if not skus:
@@ -124,6 +129,7 @@ def evaluate(ae, cfg, candidate, categories, api_key, debug_count):
         "suggested_price": price, "cost_snapshot": cheapest["price"], "category": vision["category"],
         "gallery": gallery, "variant_images": clean_variants, "alts": alts, "seo": seo,
     }
+    seen_listings.update(fingerprints)
     review = cfg["review"]
     auto = review["auto_approve"] and (whitelisted or not review["auto_approve_whitelist_only"])
     link = f"https://www.aliexpress.com/item/{pid}.html"
@@ -196,13 +202,13 @@ def run(cfg, sheet):
 
     # Take turns between the search phrases, so each one gets a fair share.
     candidates = [c for group in zip_longest(*per_query) for c in group if c][: settings["candidates"]]
-    reasons, rows = Counter(), []
+    reasons, rows, seen_listings = Counter(), [], set()
     for n, cand in enumerate(candidates):
         if len(rows) >= settings["rows"]:
             break
         print(f"Checking {cand['product_id']} {cand['title'][:60]}")
         try:
-            rows.append(evaluate(ae, cfg, cand, categories, api_key, n))
+            rows.append(evaluate(ae, cfg, cand, categories, api_key, n, seen_listings))
         except Skip as s:
             reasons[str(s)] += 1
             print(f"  skipped: {s} ({s.detail})" if s.detail else f"  skipped: {s}")
