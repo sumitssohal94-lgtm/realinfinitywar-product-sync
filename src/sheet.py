@@ -32,6 +32,7 @@ class Sheet:
         self.book = gspread.authorize(creds).open_by_key(sheet_id)
         self.review = self._tab("Review", HEADERS, setup=self._format_review)
         self.logtab = self._tab("Log", ["Time (UTC)", "Job", "Message"])
+        self._tidy()
 
     def _tab(self, title, headers, setup=None):
         try:
@@ -58,17 +59,12 @@ class Sheet:
         requests_ = [
             {"updateSheetProperties": {"properties": {"sheetId": sid, "gridProperties": {"frozenRowCount": 1, "frozenColumnCount": 4}},
                                        "fields": "gridProperties.frozenRowCount,gridProperties.frozenColumnCount"}},
-            {"setDataValidation": {"range": {"sheetId": sid, "startRowIndex": 1, "endRowIndex": 1000,
-                                             "startColumnIndex": 0, "endColumnIndex": 1},
-                                   "rule": {"condition": {"type": "BOOLEAN"}}}},
-            {"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "ROWS", "startIndex": 1, "endIndex": 1000},
-                                           "properties": {"pixelSize": 100}, "fields": "pixelSize"}},
             {"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": data_col, "endIndex": data_col + 1},
                                            "properties": {"hiddenByUser": True}, "fields": "hiddenByUser"}},
             {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": 1},
                             "cell": {"userEnteredFormat": {"textFormat": {"bold": True}}},
                             "fields": "userEnteredFormat.textFormat.bold"}},
-            {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 1, "endRowIndex": 1000},
+            {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 1},
                             "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE"}},
                             "fields": "userEnteredFormat.wrapStrategy,userEnteredFormat.verticalAlignment"}},
         ]
@@ -88,11 +84,65 @@ class Sheet:
         return {r["Product ID"].lstrip("'") for _, r in self.rows() if r["Product ID"]}
 
     # --- writing -------------------------------------------------------
+    def _product_rows(self):
+        """Row numbers (1-based) that hold a product, judged by the Product ID column."""
+        pid = COL["Product ID"] - 1
+        values = self.review.get_all_values()
+        return [i for i, r in enumerate(values, start=1) if i > 1 and len(r) > pid and r[pid].strip()], len(values)
+
+    def _tidy(self):
+        """Remove blank rows sitting between the header and the products, and the unused default tab."""
+        used, total = self._product_rows()
+        last = max(used, default=1)
+        blank = [i for i in range(2, last) if i not in set(used)]
+        if not used and total > 1:
+            blank = list(range(2, total + 1))
+        spans, start = [], None
+        for i in blank:  # merge neighbours into spans
+            if start is None:
+                start = prev = i
+            elif i == prev + 1:
+                prev = i
+            else:
+                spans.append((start, prev))
+                start = prev = i
+        if start is not None:
+            spans.append((start, prev))
+        if spans and (self.review.row_count - sum(b - a + 1 for a, b in spans)) < 2:
+            self.review.add_rows(2)  # a sheet can't lose all its non-frozen rows
+        requests_ = [{"deleteDimension": {"range": {"sheetId": self.review.id, "dimension": "ROWS",
+                                                      "startIndex": a - 1, "endIndex": b}}}
+                     for a, b in reversed(spans)]
+        try:
+            default = self.book.worksheet("Sheet1")
+            if not any(any(c.strip() for c in row) for row in default.get_all_values()):
+                requests_.append({"deleteSheet": {"sheetId": default.id}})
+        except gspread.WorksheetNotFound:
+            pass
+        if requests_:
+            self.book.batch_update({"requests": requests_})
+
     def add_rows(self, rows):
         if not rows:
             return
+        used, _ = self._product_rows()
+        start = max(used, default=1) + 1
+        end = start + len(rows) - 1
+        if end > self.review.row_count:
+            self.review.add_rows(end - self.review.row_count)
         values = [[r.get(h, "") for h in HEADERS] for r in rows]
-        self.review.append_rows(values, value_input_option="USER_ENTERED", table_range="A1")
+        self.review.update(values=values, range_name=f"A{start}", value_input_option="USER_ENTERED")
+        sid = self.review.id
+        self.book.batch_update({"requests": [
+            {"setDataValidation": {"range": {"sheetId": sid, "startRowIndex": start - 1, "endRowIndex": end,
+                                             "startColumnIndex": 0, "endColumnIndex": 1},
+                                   "rule": {"condition": {"type": "BOOLEAN"}}}},
+            {"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "ROWS", "startIndex": start - 1, "endIndex": end},
+                                           "properties": {"pixelSize": 100}, "fields": "pixelSize"}},
+            {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": start - 1, "endRowIndex": end},
+                            "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE"}},
+                            "fields": "userEnteredFormat.wrapStrategy,userEnteredFormat.verticalAlignment"}},
+        ]})
 
     def set(self, row_number, fields):
         """fields: {"Status": "...", "Store link": "..."}"""

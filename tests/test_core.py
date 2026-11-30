@@ -177,3 +177,61 @@ def test_dry_run_prints_a_row(capsys, tmp_path, monkeypatch):
     DrySheet().add_rows([row])
     out = capsys.readouterr().out
     assert "hero-logo-tee" in out and "alt one" in out
+
+
+class _FakeTab:
+    def __init__(self, values, sheet_id=1):
+        self.values, self.id, self.updates = values, sheet_id, []
+        self.row_count = len(values)
+
+    def get_all_values(self):
+        return self.values
+
+    def add_rows(self, n):
+        self.row_count += n
+
+    def update(self, values, range_name, value_input_option):
+        self.updates.append((range_name, values))
+
+
+class _FakeBook:
+    def __init__(self):
+        self.requests = []
+
+    def worksheet(self, name):
+        import gspread
+        raise gspread.WorksheetNotFound(name)
+
+    def batch_update(self, body):
+        self.requests += body["requests"]
+
+
+def _sheet(values):
+    from src.sheet import Sheet
+    s = Sheet.__new__(Sheet)
+    s.review, s.book = _FakeTab(values), _FakeBook()
+    return s
+
+
+def test_sheet_removes_blank_checkbox_rows_and_writes_under_last_product():
+    from src.sheet import COL
+    width = len(HEADERS)
+    blank = ["FALSE"] + [""] * (width - 1)
+    product = ["FALSE", "NEW"] + [""] * (width - 2)
+    product[COL["Product ID"] - 1] = "1005001"
+    s = _sheet([HEADERS] + [blank] * 999 + [product] * 6)      # products stranded at rows 1001-1006
+    s._tidy()
+    assert s.book.requests == [{"deleteDimension": {"range": {"sheetId": 1, "dimension": "ROWS", "startIndex": 1, "endIndex": 1000}}}]
+
+    s = _sheet([HEADERS] + [product] * 6)                        # after tidying: products at rows 2-7
+    s._tidy()
+    assert s.book.requests == []
+    s.add_rows([{"Title": "x", "Product ID": "'9"}, {"Title": "y", "Product ID": "'8"}])
+    assert s.review.updates[0][0] == "A8" and len(s.review.updates[0][1]) == 2
+    assert s.review.row_count == 9                               # sheet grew to fit rows 8-9
+    assert s.book.requests[0]["setDataValidation"]["range"]["startRowIndex"] == 7
+
+    s = _sheet([HEADERS])                                        # brand-new sheet
+    s._tidy()
+    s.add_rows([{"Title": "x", "Product ID": "'9"}])
+    assert s.review.updates[0][0] == "A2"
