@@ -6,7 +6,7 @@ Finds AliExpress products that fit realinfinitywar.com, checks their photos, wri
 
 1. **Ask Claude in chat.** For example: "find 100 batman hoodies and deadpool mugs" or "run this every Monday". Claude starts the *1. Find products* job with your keywords and product count. (You can also press **Run workflow** on the Actions tab yourself.)
 2. **Suggestions appear in the Review tab of the sheet**: photo, title, price, margin, fit score, SEO title, meta description, keyword, category and tags.
-3. **You tick Approve** on the rows you want. Edit any Title, Price, SEO title, Meta description, Keyword, Category or Tags cell first if you want changes; your edits are what gets uploaded.
+3. **You tick Approve** on the rows you want, and **Reject** on the ones you don't. Edit any Title, Price, SEO title, Meta description, Keyword, Category or Tags cell first if you want changes; your edits are what gets uploaded. Rejected rows leave the sheet on the next run and are never suggested again. A row with neither box ticked simply waits.
 4. **Approved rows are uploaded** by the *2. Upload approved products* job (ask Claude to run it, or turn its timer on). The row's Status changes to `UPLOADED` with an **Edit** link.
    - Products are created as **drafts** for now. Change `status: draft` to `status: publish` in `config.yaml` to go live directly.
    - Later, set `auto_approve: true` in `config.yaml` to skip the ticking step.
@@ -21,11 +21,30 @@ Status values you may see:
 | CHECK: ... | AliExpress raised its price. Check the Price, then type RETRY in Status |
 | ERROR: ... | Something failed. Type RETRY in Status to try again, or send the message to Claude |
 | SKIPPED / ALREADY IN STORE | Nothing to do |
-| DROPPED: ... | A refresh found it no longer passes your rules |
+| DROPPED: ... | A refresh found it no longer passes your rules, or that the store already has it |
+| CHECK: Approve and Reject are both ticked | Untick one of them |
 
 ## Changing the rules
 
 Everything is in [`config.yaml`](config.yaml): search keywords, minimum orders and rating, cost range, delivery limit, pricing bands, photo limits. Open it on GitHub, press the pencil icon, edit, then **Commit changes**.
+
+## No duplicates
+
+Nothing is listed twice, and nothing you turned down comes back. Four checks, in this order:
+
+1. **Same AliExpress listing.** Every product ever suggested is written to the **History** tab. A listing that is in History or in Review is never suggested again, even if you delete its row.
+2. **Same picture as a product in your store.** The photos of every product in the store are fingerprinted (kept in a hidden *Store index* tab, updated each run for new or changed products). A find is skipped when one of its first photos is the same picture as one of yours, at any size or quality. To be sure, the two pictures themselves are then compared point by point, so the same mug with a different character's logo counts as a new design, not a duplicate. Pictures that several of your products share, such as size charts, are ignored.
+3. **Same picture as something you were shown before.** The same test against History catches the same item coming back from another seller, including items you rejected.
+4. **Same item, different photos.** Photos can't catch this, so the AI compares the find with your products that have the same character in the same category, and the result goes in the **Similar in store** column:
+   - `Looks like one you have` links to the product the AI thinks it is. Judge it, then Approve or Reject.
+   - `9 similar` links to your shop filtered to that character and category, for a quick look of your own.
+   - `none yet` means you have nothing with that character in that category.
+
+`duplicates: lookalikes:` in `config.yaml` decides what happens to a look-alike: `flag` lists it for you to judge, `skip` leaves it out. Use `skip` once you stop reviewing every product.
+
+**Rejecting.** Tick **Reject** (or just delete the row). To give a rejected product a second chance, delete its lines from the History tab.
+
+Limits worth knowing: check 2 needs the seller to use a picture you also use. A seller who re-shot the product, or covered the picture with a logo, gets past it and is left to check 4, which is the AI's opinion and can be wrong in both directions. Your existing products don't record which AliExpress listing they came from, so check 1 only covers products this system suggested.
 
 ## Categories and tags
 

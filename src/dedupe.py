@@ -22,11 +22,13 @@ PER_FIND = 4             # photos compared per AliExpress find
 # The most fingerprint bits that may differ: (whole photo, of 256; product only, of 64).
 SHORTLIST = (40, 16)     # close enough to take a closer look at the two pictures themselves
 TWIN = (6, 3)            # two store products showing the same picture
-EXACT = (4, 2)           # as good as identical, for when the other picture can no longer be fetched
+EXACT = (2, 1)           # as good as identical, for when the other picture can no longer be fetched
 # The closer look (photos.difference): the most the worst block and the average may differ.
-# Measured on this store: one picture at two sizes stays under about 12; the same garment or
-# mug with a different print starts at about 50.
-SAME_PICTURE = (26.0, 10.0)
+# Measured on this store's 1,626 products: one picture at two sizes never differed by more than
+# 14 in its worst block, while the same mug or garment with a different print started at 26
+# (two white mugs, one with Thor's logo and one with Hulk's, were 35 apart, though their
+# fingerprints differed in only 6 of 256 bits, which is why fingerprints alone don't decide).
+SAME_PICTURE = (20.0, 8.0)
 
 
 def photos_key(product):

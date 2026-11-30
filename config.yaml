@@ -92,10 +92,11 @@ categories:
 
 duplicates:
   # A find is always skipped when one of its photos is the same picture as a
-  # product already in your store, or as something you were shown before.
+  # product already in your store, or as something you were shown before
+  # (tick Reject in the sheet and it never comes back).
   # When the photos differ but the AI is sure it is an item you already sell:
   #   flag = list it, with a "Looks like one you have" link for you to judge
-  #   skip = don't list it at all
+  #   skip = don't list it at all (for when you no longer review every product)
   lookalikes: flag
   compare_with: 12           # your products shown to the AI per find, nearest first
 

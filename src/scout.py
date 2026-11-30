@@ -22,10 +22,11 @@ class Skip(Exception):
     """This product isn't suggested. temporary=True means we couldn't tell (a lookup
     failed), so it may be tried again later and must not count against the product."""
 
-    def __init__(self, reason, detail="", temporary=False):
+    def __init__(self, reason, detail="", temporary=False, link=""):
         super().__init__(reason)
         self.detail = detail
         self.temporary = temporary
+        self.link = link            # the store product it duplicates, when that is the reason
 
 
 def variant_summary(skus):
@@ -128,7 +129,7 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
     main_photos = [photo for photo in loaded if photo["url"] in set(p["images"][:PER_FIND])]
     verdict, match = memory.check(main_photos, own_id=pid)
     if verdict == "store":
-        raise Skip("already in your store", f"same picture as {match['name'][:60]!r} {match['link']}")
+        raise Skip("already in your store", f"same picture as {match['name'][:70]!r}", link=match["link"])
     if verdict == "seen":
         raise Skip("shown to you before", f"same picture as {match['name'][:60]!r}")
 
@@ -158,7 +159,8 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
             if which is not None and sure:
                 have = pictured[which][0]
                 if (cfg.get("duplicates") or {}).get("lookalikes", "flag") == "skip":
-                    raise Skip("looks like one you already have", f"{term_name(have)[:60]!r} {have.get('permalink', '')}: {why}")
+                    raise Skip("looks like one you already have", f"{term_name(have)[:70]!r}: {why}",
+                               link=have.get("permalink", ""))
                 similar = f'=HYPERLINK("{have.get("permalink", "")}","Looks like one you have")'
 
     # Step 2 (only for products that passed): SEO copy.
@@ -276,7 +278,7 @@ def run(cfg, sheet):
             rows.append(evaluate(ae, cfg, cand, catalog, memory, api_key, n, seen_listings))
         except Skip as s:
             reasons[str(s)] += 1
-            print(f"  skipped: {s} ({s.detail})" if s.detail else f"  skipped: {s}")
+            print(f"  skipped: {s} ({s.detail}) {s.link}".rstrip() if s.detail else f"  skipped: {s}")
         except Exception as e:
             reasons["error"] += 1
             print(f"  error: {e}")
@@ -312,7 +314,10 @@ def refresh(cfg, sheet, ae, catalog, memory, api_key):
                 continue
             reasons[str(s)] += 1
             print(f"  no longer passes: {s} ({s.detail})" if s.detail else f"  no longer passes: {s}")
-            sheet.set(n, {"Status": f"DROPPED: {s}" + (f" ({s.detail[:110]})" if s.detail else "")})
+            fields = {"Status": f"DROPPED: {s}" + (f" ({s.detail[:110]})" if s.detail else "")}
+            if s.link:
+                fields["Similar in store"] = f'=HYPERLINK("{s.link}","Already in your store")'
+            sheet.set(n, fields)
             continue
         except Exception as e:
             unsure += 1

@@ -380,6 +380,8 @@ def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
                 (6, {**blank, "Product ID": "15", "Status": "NEW", "Approve": "FALSE"}),              # lookup will fail
                 (7, {**blank, "Product ID": "16", "Status": "DROPPED: rating too low", "Approve": "FALSE",
                      "Orders": "500", "Rating": "4.8"}),                                              # passes again now
+                (8, {**blank, "Product ID": "17", "Status": "NEW", "Approve": "FALSE"}),              # the store has it
+                (9, {**blank, "Product ID": "18", "Status": "NEW", "Approve": "FALSE", "Reject": "TRUE"}),   # not ours to touch
             ]
 
         def set(self, n, fields):
@@ -393,6 +395,8 @@ def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
             raise scout.Skip("rating too low", "rating 4.1")
         if cand["product_id"] == "15":
             raise scout.Skip("shipping lookup gave no answer", "empty reply", temporary=True)
+        if cand["product_id"] == "17":
+            raise scout.Skip("already in your store", "same picture as 'Spiderman Mug'", link="https://x/p/1/")
         assert cand["orders"] == 500 and cand["rating"] == 4.8
         return {"Approve": "FALSE", "Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29"}
 
@@ -401,8 +405,10 @@ def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
     scout.refresh(CFG, sheet, None, None, None, "key")
     assert sheet.sets == [(2, {"Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-01"}),
                           (5, {"Status": "DROPPED: rating too low (rating 4.1)"}),
-                          (7, {"Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29"})]   # row 6 untouched
-    assert "4 waiting rows re-checked: 2 updated, 1 left as they were" in sheet.logs[0]
+                          (7, {"Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29"}),   # row 6 untouched
+                          (8, {"Status": "DROPPED: already in your store (same picture as 'Spiderman Mug')",
+                               "Similar in store": '=HYPERLINK("https://x/p/1/","Already in your store")'})]
+    assert "5 waiting rows re-checked: 2 updated, 1 left as they were" in sheet.logs[0]
 
 
 # --- duplicates: photo fingerprints, the store index, History and Reject -----------------
@@ -622,3 +628,68 @@ def test_same_item_reply_is_checked(monkeypatch):
     assert ai.same_item("k", CFG, "New mug", find, store)[0] is None     # a number that isn't on the list
     assert ai.same_item("k", CFG, "New mug", find, store) == (0, False, "")   # "sure" must be a plain yes
     assert ai.same_item("k", CFG, "New mug", [], store) == (None, False, "")  # nothing to compare: no AI call
+
+
+class _FakeAliExpress:
+    def product_get(self, pid, country, currency, language):
+        return PRODUCT
+
+    def freight(self, pid, sku_id, country, currency):
+        return {"result": {"delivery_options": {"delivery_option_d_t_o": [
+            {"code": "A", "free_shipping": "false", "shipping_fee_format": "US $2.00", "max_delivery_days": 12}]}}}
+
+
+def test_evaluate_lists_a_new_find_and_stops_at_duplicates(monkeypatch):
+    import pytest
+    from src import dedupe, photos, scout
+    monkeypatch.delenv("DRY_RUN", raising=False)
+    find = {"https://ae01.alicdn.com/kf/Sabc1.jpg": _picture(1), "https://ae01.alicdn.com/kf/Sabc2.jpg": _picture(2)}
+    monkeypatch.setattr(ai, "load_photos", lambda urls, max_side=1000: [
+        dict(_loaded(find[u], u), media="image/jpeg", data="AAAA") for u in urls if u in find])
+    monkeypatch.setattr(ai, "inspect_photos", lambda *a: {
+        "fit_score": 8.0, "fit_reason": "Fits.", "brand_risk": "high", "categories": ["Men > Topwear > Tshirts"],
+        "tags": ["MARVEL", "Spiderman"], "characters": ["Spiderman"], "product_type": "tee", "visible_facts": [],
+        "clean_images": list(find), "shows": {}, "photos_checked": 2})
+    monkeypatch.setattr(ai, "write_seo", lambda *a: dict(SEO, alts={u: "alt" for u in find}))
+    shown = []
+    monkeypatch.setattr(ai, "same_item", lambda key, cfg, title, loaded, store: (shown.append([n for n, _ in store]) or (0, True, "Same tee.")))
+    in_store = {"main": _picture(9)}
+    monkeypatch.setattr(photos, "store_photo", lambda src: in_store.get(src))
+    cats = [dict(c, slug=c["name"].lower()) for c in CATS]
+    tags = [dict(t, id=n, slug=t["name"].lower()) for n, t in enumerate(TAGS, start=1)]
+    spiderman = next(t["id"] for t in tags if t["name"] == "Spiderman")
+    products = [{"id": 1, "name": "Spiderman Tee", "permalink": "https://x/p/1/", "images": [{"src": "main"}],
+                 "categories": [{"id": 3}], "tags": [{"id": spiderman}]}]
+    catalog = Catalog(cats, tags, CFG)
+    cfg = {**CFG, "filters": {**CFG["filters"], "min_clean_images": 2}}
+
+    def memory():
+        m = dedupe.Memory("https://x", products, catalog)
+        m.load_store(_MemorySheet(), log=lambda text: None)
+        return m
+
+    def evaluate(mem, pid="1005001", settings=cfg):
+        return scout.evaluate(_FakeAliExpress(), settings, {"product_id": pid, "title": "Hero Tee", "rating": None, "orders": None},
+                              catalog, mem, "key", 5, set())
+
+    mem = memory()
+    row = evaluate(mem)
+    assert row["Price"] == 17.99 and row["Reject"] == "FALSE" and row["Status"] == "NEW"       # (5 + 2) x 2.5 -> 17.99
+    assert row["Similar in store"] == '=HYPERLINK("https://x/p/1/","Looks like one you have")' and shown == [["Spiderman Tee"]]
+    data = json.loads(row["Data"])
+    assert [u for u, _ in data["photos"]] == list(find) and all(len(marks) == 80 for _, marks in data["photos"])
+    with pytest.raises(scout.Skip, match="shown to you before"):        # the next seller's listing of the same item
+        evaluate(mem, pid="777")
+    assert evaluate(mem)["Status"] == "NEW"                              # a refresh of the row itself still passes
+
+    monkeypatch.setattr(ai, "same_item", lambda *a: (None, False, ""))   # the AI finds no look-alike: show the count
+    assert evaluate(memory())["Similar in store"] == \
+        '=HYPERLINK("https://x/?post_type=product&product_cat=tshirts&product_tag=spiderman","1 similar")'
+    monkeypatch.setattr(ai, "same_item", lambda *a: (0, True, "Same tee."))
+    with pytest.raises(scout.Skip, match="looks like one you already have"):
+        evaluate(memory(), settings={**cfg, "duplicates": {"lookalikes": "skip"}})
+
+    in_store["main"] = _smaller(_picture(2))                             # the store already shows one of these photos
+    with pytest.raises(scout.Skip, match="already in your store") as stopped:
+        evaluate(memory())
+    assert "Spiderman Tee" in stopped.value.detail and stopped.value.link == "https://x/p/1/"
