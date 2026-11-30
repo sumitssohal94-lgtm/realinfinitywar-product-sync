@@ -148,11 +148,14 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
     # Same item as one the store has, but photographed differently? The AI compares it with
     # the store's products that have the same character in the same category.
     similar = ""
-    if vision["characters"] and vision["categories"]:
-        count, page, pictured = memory.lookalikes(vision["categories"], vision["characters"][0],
+    if vision["categories"]:
+        character = (vision["characters"] or [""])[0]
+        count, page, pictured = memory.lookalikes(vision["categories"], character,
                                                   [ph for ph in loaded if ph["url"] in clean] or loaded,
+                                                  f'{p["title"]} {" ".join(vision["tags"])}',
                                                   (cfg.get("duplicates") or {}).get("compare_with", 12))
-        similar = f'=HYPERLINK("{page}","{count} similar")' if count else "none yet"
+        if character:
+            similar = f'=HYPERLINK("{page}","{count} similar")' if count else "none yet"
         if pictured:
             which, sure, why = ai.same_item(api_key, cfg, p["title"], [ph for ph in loaded if ph["url"] in clean] or loaded,
                                             [(term_name(product), picture) for product, picture in pictured])
@@ -209,6 +212,22 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
     }
 
 
+def warn_about_approved(sheet, memory):
+    """Rows you ticked Approve on aren't re-done, but if the store already shows the same picture
+    the row says so, before you ask for the upload. (The upload would refuse it as well.)"""
+    for n, r in sheet.rows():
+        if r["Approve"].upper() != "TRUE" or r["Status"].strip().upper() not in ("NEW", "RETRY", "") or not r["Data"]:
+            continue
+        try:
+            data = json.loads(r["Data"])
+        except ValueError:
+            continue
+        twin = memory.in_store(ai.load_photos((data.get("gallery") or [])[:PER_FIND]))
+        if twin:
+            print(f"Row {n} is approved, but the store already has it: {twin['name']} {twin['link']}")
+            sheet.set(n, {"Similar in store": f'=HYPERLINK("{twin["link"]}","Already in your store")'})
+
+
 def waiting(row):
     """A Review row that is still yours to decide: not ticked, not uploaded."""
     status = row["Status"].strip().upper()
@@ -242,6 +261,7 @@ def run(cfg, sheet):
     memory = Memory(env("WC_URL"), products, catalog)
     memory.load_history(sheet, recheck=waiting if refreshing else None)   # also clears rows ticked Reject
     memory.load_store(sheet)
+    warn_about_approved(sheet, memory)
     api_key = env("ANTHROPIC_API_KEY")
     if refreshing:
         return refresh(cfg, sheet, ae, catalog, memory, api_key)

@@ -205,22 +205,40 @@ class Memory:
             self.seen.add(photo["prints"], {"id": pid, "name": title, "url": photo["url"]})
             self._tiny[("find", photo["url"])] = photo["tiny"]
 
-    def lookalikes(self, category_paths, character, loaded, most=12):
-        """Store products that could be this find under other photos: same character, same
-        category. Returns (their count, link to see them all, [(product, picture)] to compare,
-        the ones whose main photo is nearest to the find's first, at most `most`)."""
+    def lookalikes(self, category_paths, character, loaded, words="", most=12):
+        """Store products this find could be, under other photos, for the AI to compare.
+
+        They come from the find's categories: first the ones with the same character, then the
+        ones whose names share a telling word with the find ("spider" matches "Spiderman"; a word
+        most names in the category have, like "keychain", tells nothing), nearest main photo
+        first within each group. Products with neither are not worth asking about.
+        Returns (how many share character and category, link to see those, [(product, picture)])."""
         alike, page = self.alike(category_paths, character)
-        if not alike:
+        if not (self.catalog and category_paths):
             return 0, page, []
+        cat_ids = {self.catalog.all_paths[p] for p in category_paths if p in self.catalog.all_paths}
+        shelf = [p for p in self.products if any(c.get("id") in cat_ids for c in p.get("categories") or [])]
+        names = {p["id"]: _words(term_name(p)) for p in shelf}
+        common = {w for w in set().union(*names.values())
+                  if sum(w in n for n in names.values()) > max(3, 0.3 * len(shelf))} if shelf else set()
+        telling = _words(words) - common
+        same_character = {p["id"] for p in alike}
         mine = [int(p[:64], 16) for p in (loaded[0]["prints"] if loaded else [])]
         main = {ref["id"]: whole for whole, _, ref in self.store.entries if ref["photo"] == 0}
+
+        def shared_words(product):
+            return sum(1 for w in telling if any(_alike_word(w, other) for other in names[product["id"]] - common))
 
         def apart(product):
             theirs = main.get(str(product["id"]))
             return min(((m ^ theirs).bit_count() for m in mine), default=photos.BITS) if theirs is not None else photos.BITS
 
+        ranked = sorted(((product["id"] not in same_character, -shared_words(product), apart(product), n, product)
+                         for n, product in enumerate(shelf)), key=lambda item: item[:4])
         pictured = []
-        for product in sorted(alike, key=apart)[:most]:
+        for other_character, words_shared, _, _, product in ranked[:most]:
+            if other_character and not words_shared:
+                break
             images = product.get("images") or []
             picture = photos.store_photo(images[0]["src"]) if images else None
             if picture is not None:
@@ -286,3 +304,14 @@ def photos_of(urls):
         if img is not None:
             out.append([url, " ".join(photos.fingerprints(img))])
     return out
+
+
+def _words(text):
+    """The words of a name that could tell products apart."""
+    import re
+    return {w for w in re.findall(r"[a-z0-9]+", str(text).lower()) if len(w) >= 4 and not w.isdigit()}
+
+
+def _alike_word(a, b):
+    """'spider' and 'spiderman' are the same word for this purpose; 'iron' and 'ironing' are too short to say."""
+    return a == b or (min(len(a), len(b)) >= 5 and (a.startswith(b) or b.startswith(a)))

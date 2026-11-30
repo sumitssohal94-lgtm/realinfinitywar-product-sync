@@ -35,10 +35,11 @@ Nothing is listed twice, and nothing you turned down comes back. Four checks, in
 1. **Same AliExpress listing.** Every product ever suggested is written to the **History** tab. A listing that is in History or in Review is never suggested again, even if you delete its row.
 2. **Same picture as a product in your store.** The photos of every product in the store are fingerprinted (kept in a hidden *Store index* tab, updated each run for new or changed products). A find is skipped when one of its first photos is the same picture as one of yours, at any size or quality. To be sure, the two pictures themselves are then compared point by point, so the same mug with a different character's logo counts as a new design, not a duplicate. Pictures that several of your products share, such as size charts, are ignored.
 3. **Same picture as something you were shown before.** The same test against History catches the same item coming back from another seller, including items you rejected.
-4. **Same item, different photos.** Photos can't catch this, so the AI compares the find with your products that have the same character in the same category, and the result goes in the **Similar in store** column:
+4. **Same item, different photos.** Photos can't catch this, so the AI compares the find with your products in the same category that have the same character, or a name sharing a telling word with it ("spider" and "Spiderman"). The result goes in the **Similar in store** column:
    - `Looks like one you have` links to the product the AI thinks it is. Judge it, then Approve or Reject.
    - `9 similar` links to your shop filtered to that character and category, for a quick look of your own.
    - `none yet` means you have nothing with that character in that category.
+   - `Already in your store` appears on a row you approved before the store was known to have it. The upload refuses such a row too, so an approval can never create a second copy.
 
 `duplicates: lookalikes:` in `config.yaml` decides what happens to a look-alike: `flag` lists it for you to judge, `skip` leaves it out. Use `skip` once you stop reviewing every product.
 

@@ -615,6 +615,10 @@ def test_similar_products_in_the_store_are_found_by_character_and_category(monke
     assert memory.alike(["Collectibles > Cups & Mugs"], "Moon Knight") == ([], "")
     count, page, pictured = memory.lookalikes(["Collectibles > Cups & Mugs"], "Spiderman", [_loaded(pictures["p3"])], most=1)
     assert count == 2 and [p["id"] for p, _ in pictured] == [3]         # nearest main photo first
+    # No character recognised: the store's products whose names share a telling word are still compared.
+    count, page, pictured = memory.lookalikes(["Collectibles > Cups & Mugs"], "", [_loaded(_picture(8))], words="Spider web ceramic mug")
+    assert count == 0 and sorted(p["id"] for p, _ in pictured) == [1, 3]         # "spider" ~ "Spiderman"; Batman Mug is left out
+    assert memory.lookalikes(["Collectibles > Cups & Mugs"], "", [_loaded(_picture(8))], words="Plain travel mug")[2] == []
 
 
 def test_same_item_reply_is_checked(monkeypatch):
@@ -748,3 +752,26 @@ def test_upload_refuses_a_product_whose_picture_is_already_in_the_store(monkeypa
     assert result["Status"] == "UPLOADED (draft)" and woo.created == [SEO["title"]]
     again = upload.upload_row(CFG, _FakeAliExpress(), woo, catalog, row, mem)       # the same item, approved twice in one run
     assert again["Status"].startswith("ALREADY IN STORE: same picture as") and woo.created == [SEO["title"]]
+
+
+def test_an_approved_row_is_warned_when_the_store_already_has_it(monkeypatch):
+    from src import scout
+    dedupe, pictures, products = _store(monkeypatch)
+    find = {"dup": pictures["p2"], "new": _picture(8)}
+    monkeypatch.setattr(ai, "load_photos", lambda urls, max_side=1000: [_loaded(find[u], u) for u in urls if u in find])
+    memory = dedupe.Memory("https://x", products, None)
+    memory.load_store(_MemorySheet(), log=lambda m: None)
+
+    def row(pid, approve, gallery, status="NEW"):
+        r = _row(pid, status=status)
+        r.update({"Approve": approve, "Data": json.dumps({"gallery": gallery})})
+        return r
+
+    class Sheet(_MemorySheet):
+        def set(self, n, fields):
+            self.changed = getattr(self, "changed", []) + [(n, fields)]
+
+    sheet = Sheet(rows=[row("1", "TRUE", ["dup"]), row("2", "TRUE", ["new"]), row("3", "FALSE", ["dup"]),
+                        row("4", "TRUE", ["dup"], status="UPLOADED (draft)")])
+    scout.warn_about_approved(sheet, memory)
+    assert sheet.changed == [(2, {"Similar in store": '=HYPERLINK("https://x/p/2/","Already in your store")'})]
