@@ -5,11 +5,12 @@ Finds AliExpress products that fit realinfinitywar.com, checks their photos, wri
 ## How you use it
 
 1. **Ask Claude in chat.** For example: "find 100 batman hoodies and deadpool mugs" or "run this every Monday". Claude starts the *1. Find products* job with your keywords and product count. (You can also press **Run workflow** on the Actions tab yourself.)
-2. **Suggestions appear in the Review tab of the sheet**: photo, title, price, margin, fit score, SEO title, meta description and keyword.
-3. **You tick Approve** on the rows you want. Edit any Title, Price, SEO title, Meta description or Keyword cell first if you want changes; your edits are what gets uploaded.
+2. **Suggestions appear in the Review tab of the sheet**: photo, title, price, margin, fit score, SEO title, meta description, keyword, category and tags.
+3. **You tick Approve** on the rows you want. Edit any Title, Price, SEO title, Meta description, Keyword, Category or Tags cell first if you want changes; your edits are what gets uploaded.
 4. **Approved rows are uploaded** by the *2. Upload approved products* job (ask Claude to run it, or turn its timer on). The row's Status changes to `UPLOADED` with an **Edit** link.
    - Products are created as **drafts** for now. Change `status: draft` to `status: publish` in `config.yaml` to go live directly.
    - Later, set `auto_approve: true` in `config.yaml` to skip the ticking step.
+5. **After changing a rule**, ask Claude to "refresh the sheet". The products still waiting (not ticked, not uploaded) are checked again with the new rules: price, photos, category, tags and SEO copy. A product that no longer passes is marked `DROPPED` with the reason.
 
 Status values you may see:
 
@@ -20,10 +21,21 @@ Status values you may see:
 | CHECK: ... | AliExpress raised its price. Check the Price, then type RETRY in Status |
 | ERROR: ... | Something failed. Type RETRY in Status to try again, or send the message to Claude |
 | SKIPPED / ALREADY IN STORE | Nothing to do |
+| DROPPED: ... | A refresh found it no longer passes your rules |
 
 ## Changing the rules
 
 Everything is in [`config.yaml`](config.yaml): search keywords, minimum orders and rating, cost range, delivery limit, pricing bands, photo limits. Open it on GitHub, press the pencil icon, edit, then **Commit changes**.
+
+## Categories and tags
+
+Each product is filed the way the store already files things.
+
+- **Category.** Claude picks from the store's own categories, by full path, for example `Men > Topwear > Tshirts`. Something for anyone goes in both its Men and its Women category, as the store's existing products do. In the sheet the Category cell has one path per line; change it if you disagree.
+- **Tags.** Universe (`MARVEL`, `DC`), team (`Avengers`, `Justice League`, `X-MEN`), every character shown, and anything else shoppers browse by: the film or series, a feature such as `Glow in the Dark`, an occasion such as `Halloween`. A tag the store already has is reused in the store's spelling, so "Spider-Man" becomes the existing `Spiderman` tag instead of a second one. A new tag is created only when the store has none for it. In the sheet the Tags cell is a comma-separated list; change it freely.
+- Product type (keychain, t-shirt) is the category's job, so it isn't repeated as a tag.
+
+`config.yaml` has a `categories` and a `tags` section: categories Claude must never pick, categories or tags to add to every product, and tags never to use.
 
 ## How photos are handled
 
@@ -37,7 +49,7 @@ For each product that passes the photo check, Claude picks one focus keyword and
 - the Google title and meta description, saved into your SEO plugin (Yoast, Rank Math or SEOPress) together with the focus keyword
 - a short description and a structured long description (intro, Features, Details)
 - alt text for every photo, and readable photo file names
-- product tags, and a Details list (material and so on) shown on the product page
+- a Details list (material and so on) shown on the product page
 
 Copy uses only facts from the supplier's listing and what is visible in the photos. It never says "official" or "licensed" and makes no shipping or price claims.
 

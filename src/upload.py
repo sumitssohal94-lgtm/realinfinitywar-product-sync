@@ -6,6 +6,8 @@ import requests
 
 from .aliexpress import AliExpress, parse_product, select_skus
 from .auth import ensure_token
+from .catalog import (Catalog, canonical_tags, match_categories, split_categories,
+                      split_tags)
 from .pricing import price_for, scaled
 from .sheet import Sheet
 from .util import env, load_config, to_float
@@ -63,7 +65,25 @@ def apply_edits(seo, row):
     return seo
 
 
-def build_product(cfg, data, skus, seo, user_price, category_ids, tag_ids=(), seo_plugin="none", rename_images=False):
+def row_tags(cfg, data, row, catalog):
+    """Tags for this row, in the store's spelling. The sheet's Tags cell is what counts;
+    rows made before that column existed fall back to what was saved with them."""
+    rules = cfg.get("tags") or {}
+    cell = split_tags(row.get("Tags"))
+    names = cell if (cell or data.get("v", 1) >= 2) else data.get("seo", {}).get("tags", [])
+    return canonical_tags(names, catalog.tags, rules.get("max", 10), rules.get("never") or [])
+
+
+def row_category_ids(cfg, data, row, catalog):
+    """Category IDs for this row: the sheet's Category cell, plus any 'always_add' categories."""
+    rules = cfg.get("categories") or {}
+    names = split_categories(row.get("Category")) or data.get("categories") or [data.get("category")]
+    chosen = match_categories(names, catalog.all_paths, 10)
+    chosen += [p for p in match_categories(rules.get("always_add") or [], catalog.all_paths, 10) if p not in chosen]
+    return [catalog.all_paths[p] for p in chosen]
+
+
+def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(), seo_plugin="none", rename_images=False):
     rules = cfg["pricing"]
     pid = data["product_id"]
     cheapest = min(skus, key=lambda s: s["price"])
@@ -97,8 +117,8 @@ def build_product(cfg, data, skus, seo, user_price, category_ids, tag_ids=(), se
             {"key": "_ae_shipping_method", "value": data.get("ship_method", "")},
         ] + seo_meta(seo_plugin, seo),
     }
-    if data.get("category") in category_ids:
-        payload["categories"] = [{"id": category_ids[data["category"]]}]
+    if category_ids:
+        payload["categories"] = [{"id": c} for c in category_ids]
 
     options = {}
     for s in skus:
@@ -140,7 +160,7 @@ def build_product(cfg, data, skus, seo, user_price, category_ids, tag_ids=(), se
     return payload, variations, images
 
 
-def upload_row(cfg, ae, woo, category_ids, row):
+def upload_row(cfg, ae, woo, catalog, row):
     data = json.loads(row["Data"])
     store = cfg["store"]
     p = parse_product(ae.product_get(data["product_id"], store["ship_to_country"], store["currency"], store["language"]))
@@ -161,8 +181,8 @@ def upload_row(cfg, ae, woo, category_ids, row):
     first_image = (data["gallery"] + data["variant_images"])[0]
     renamed = seo_image_url(first_image, seo["slug"], 1)
     payload, variations, images = build_product(
-        cfg, data, skus, seo, to_float(row["Price"]), category_ids,
-        tag_ids=woo.tag_ids(seo.get("tags", [])), seo_plugin=woo.seo_plugin(),
+        cfg, data, skus, seo, to_float(row["Price"]), row_category_ids(cfg, data, row, catalog),
+        tag_ids=woo.tag_ids(row_tags(cfg, data, row, catalog)), seo_plugin=woo.seo_plugin(),
         rename_images=renamed != first_image and image_ok(renamed),
     )
     product = woo.create_product(payload)
@@ -193,12 +213,12 @@ def main():
 
     ae = AliExpress(env("AE_APP_KEY"), env("AE_APP_SECRET"), ensure_token())
     woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
-    category_ids = {c["name"]: c["id"] for c in woo.categories()}
+    catalog = Catalog(woo.categories(), woo.tags(), cfg)
     done = failed = 0
     for n, row in todo:
         sheet.set(n, {"Status": "UPLOADING"})
         try:
-            result = upload_row(cfg, ae, woo, category_ids, row)
+            result = upload_row(cfg, ae, woo, catalog, row)
             done += result["Status"].startswith("UPLOADED")
         except Exception as e:
             failed += 1

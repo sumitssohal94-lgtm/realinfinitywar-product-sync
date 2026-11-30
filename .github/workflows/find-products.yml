@@ -13,6 +13,10 @@ on:
         description: "Test only: print results, don't write to the sheet"
         type: boolean
         default: false
+      refresh:
+        description: "No new search: re-check the products still waiting in the sheet with the current rules"
+        type: boolean
+        default: false
 concurrency:
   group: aliexpress
   cancel-in-progress: false
@@ -36,6 +40,7 @@ jobs:
       RUN_QUERIES: ${{ inputs.queries }}
       RUN_COUNT: ${{ inputs.count }}
       DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+      REFRESH: ${{ inputs.refresh && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

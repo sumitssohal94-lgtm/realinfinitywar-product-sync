@@ -80,7 +80,23 @@ review:
 seo:
   title_max: 60              # characters, for the Google title
   meta_description_max: 155  # characters, for the Google description
-  tags_max: 6
+
+categories:
+  # The AI files each product under your store's own categories, by full
+  # path (for example "Men > Topwear > Tshirts"). An item for anyone goes
+  # in both its Men and its Women category, as the store already does.
+  max_per_product: 3
+  never_use: [Exclusive, Fresh Arrivals, I Love You 3000]   # the AI never picks these
+  always_add: []             # put every uploaded product here too, e.g. [Fresh Arrivals]
+
+tags:
+  # Each product is tagged with its universe (MARVEL, DC), its team
+  # (Avengers, Justice League...), its characters, and anything else
+  # shoppers browse by (film or series, Glow in the Dark, Halloween...).
+  # Tags your store already has are reused in the store's own spelling.
+  max: 10
+  always: []                 # tags added to every product
+  never: []                  # tags that must never be used
 
 ai:
   # Paid from the Claude API credit that comes with the Max plan.

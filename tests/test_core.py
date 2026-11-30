@@ -4,10 +4,12 @@ import json
 
 from src import ai
 from src.aliexpress import AliExpress, parse_freight, parse_product, parse_search, pick_shipping, select_skus
+from src.catalog import Catalog, canonical_tags, match_categories, split_tags
 from src.pricing import price_for, scaled
 from src.scout import run_settings
 from src.sheet import DrySheet, HEADERS
-from src.upload import apply_edits, build_product, seo_image_url, seo_meta
+from src.upload import (apply_edits, build_product, row_category_ids, row_tags,
+                        seo_image_url, seo_meta)
 from src.util import load_config
 
 CFG = load_config()
@@ -17,8 +19,85 @@ SEO = {
     "meta_description": "Soft cotton hero logo tee with a bold chest print. Shop now.", "slug": "hero-logo-tee",
     "short_description": "A soft cotton tee.", "description_html": "<p>Hero logo tee.</p>",
     "specs": [{"name": "Material", "value": "Cotton"}, {"name": "Size", "value": "dup of variant name"}],
-    "tags": ["hero tee", "logo shirt"],
+    "tags": ["MARVEL", "Spiderman"],
 }
+
+# A slice of the real store: the same names live in several places, and "&" arrives as "&amp;".
+CATS = [
+    {"id": 1, "parent": 0, "name": "Men", "count": 968},
+    {"id": 2, "parent": 1, "name": "Topwear", "count": 437},
+    {"id": 3, "parent": 2, "name": "Tshirts", "count": 247},
+    {"id": 4, "parent": 0, "name": "Women", "count": 586},
+    {"id": 5, "parent": 4, "name": "Topwear", "count": 164},
+    {"id": 6, "parent": 5, "name": "Tshirts", "count": 105},
+    {"id": 7, "parent": 0, "name": "Collectibles", "count": 356},
+    {"id": 8, "parent": 7, "name": "Keychain", "count": 132},
+    {"id": 9, "parent": 0, "name": "Keychain", "count": 1},          # stray duplicate of 8
+    {"id": 10, "parent": 7, "name": "Cups &amp; Mugs", "count": 52},
+    {"id": 11, "parent": 0, "name": "Fresh Arrivals", "count": 3},
+    {"id": 12, "parent": 0, "name": "Uncategorized", "count": 0},
+    {"id": 13, "parent": 0, "name": "Tshirts", "count": 3},          # stray duplicate of 3 and 6
+]
+TAGS = [{"name": n, "count": c} for n, c in [
+    ("MARVEL", 920), ("DC", 709), ("Avengers", 642), ("Spiderman", 150), ("Iron Man", 113),
+    ("Glow in the Dark", 47), ("X-MEN", 39), ("Antman", 27), ("Agents Of S.H.I.E.L.D.", 15),
+    ("Black", 1), ("tyu;6ti99lf", 0), ("rocket raccoon", 0)]]
+
+
+def test_categories_are_identified_by_full_path():
+    cat = Catalog(CATS, TAGS, CFG)
+    assert cat.paths["Men > Topwear > Tshirts"] == 3 and cat.paths["Collectibles > Cups & Mugs"] == 10
+    assert "Keychain" not in cat.paths and "Tshirts" not in cat.paths       # stray top-level duplicates
+    assert "Uncategorized" not in cat.all_paths
+    assert "Fresh Arrivals" not in cat.paths and "Fresh Arrivals" in cat.all_paths   # never_use in config.yaml
+    assert match_categories(["- men > topwear>tshirts", "Women > Topwear > Tshirts", "Nope", "Tshirts"], cat.paths) == \
+        ["Men > Topwear > Tshirts", "Women > Topwear > Tshirts"]            # bare "Tshirts" fits two places: ignored
+    assert match_categories(["Keychain"], cat.paths) == ["Collectibles > Keychain"]   # bare name with one home
+    assert match_categories(["Collectibles > Cups &amp; Mugs"], cat.paths) == ["Collectibles > Cups & Mugs"]
+
+
+def test_tags_reuse_the_stores_spelling():
+    cat = Catalog(CATS, TAGS, CFG)
+    assert canonical_tags(["Marvel Comics", "The Avengers", "Spider-Man", "spider man", "IRON MAN", "X-Men", "Ant-Man",
+                           "Agents of SHIELD", "moon knight", "LED Mask", "None", ""], cat.tags) == \
+        ["MARVEL", "Avengers", "Spiderman", "Iron Man", "X-MEN", "Antman", "Agents Of S.H.I.E.L.D.", "Moon Knight", "LED Mask"]
+    assert canonical_tags(["DC Universe", "MCU"], cat.tags) == ["DC", "MARVEL"]
+    assert canonical_tags(["Dr. Strange", "The Flash", "Batman v Superman"],
+                          ["Doctor Strange", "Flash", "Batman Vs Superman"]) == ["Doctor Strange", "Flash", "Batman Vs Superman"]
+    assert canonical_tags(["a", "b", "c"], [], limit=2) == ["A", "B"]
+    assert canonical_tags(["Villain", "Halloween"], [], never=["villain"]) == ["Halloween"]
+    assert cat.tags_in_use == ["MARVEL", "DC", "Avengers", "Spiderman", "Iron Man", "Glow in the Dark", "X-MEN",
+                               "Antman", "Agents Of S.H.I.E.L.D.", "Black"]   # no unused or garbled tags
+    assert split_tags("MARVEL, Spiderman;Glow in the Dark\nX-MEN") == ["MARVEL", "Spiderman", "Glow in the Dark", "X-MEN"]
+
+
+def test_upload_uses_the_sheets_tags_and_categories():
+    cat = Catalog(CATS, TAGS, CFG)
+    new = {"v": 2, "categories": ["Men > Topwear > Tshirts"], "seo": {"tags": ["MARVEL"]}}
+    assert row_tags(CFG, new, {"Tags": "marvel, spider-man, Moon Knight"}, cat) == ["MARVEL", "Spiderman", "Moon Knight"]
+    assert row_tags(CFG, new, {"Tags": ""}, cat) == []                      # you emptied the cell: no tags
+    old = {"category": "Keychain", "seo": {"tags": ["spiderman", "marvel"]}}  # a row from before the Tags column
+    assert row_tags(CFG, old, {"Tags": ""}, cat) == ["Spiderman", "MARVEL"]
+    assert row_category_ids(CFG, new, {"Category": "Men > Topwear > Tshirts\nWomen > Topwear > Tshirts"}, cat) == [3, 6]
+    assert row_category_ids(CFG, new, {"Category": ""}, cat) == [3]
+    assert row_category_ids(CFG, old, {"Category": "Keychain"}, cat) == [8]
+    cfg = {**CFG, "categories": {**CFG["categories"], "always_add": ["Fresh Arrivals"]}}
+    assert row_category_ids(cfg, new, {"Category": ""}, cat) == [3, 11]
+
+
+def test_tag_ids_reuse_existing_tags_and_create_only_new_ones():
+    from src.woo import Woo
+    woo, created = Woo("https://x", "k", "s"), []
+
+    def fake(method, path, params=None, json_body=None, **kwargs):
+        if method == "GET":
+            return [{"id": 1, "name": "MARVEL", "count": 9}, {"id": 2, "name": "Spiderman", "count": 5}]
+        created.append(json_body["name"])
+        return {"id": 50 + len(created)}
+
+    woo._req = fake
+    assert woo.tag_ids(["Marvel", "Spider-Man", "Moon Knight", "moon knight"]) == [1, 2, 51]
+    assert created == ["Moon Knight"]
 
 
 def test_pricing_bands_and_ending():
@@ -78,16 +157,16 @@ def test_parse_product_and_select_skus():
 
 
 def _data():
-    return {"product_id": "1005001", "shipping": 1.0, "category": "Clothing", "ship_method": "x",
+    return {"product_id": "1005001", "shipping": 1.0, "ship_method": "x",
             "gallery": ["https://ae01.alicdn.com/kf/Sabc1.jpg"], "variant_images": [],
             "alts": {"https://ae01.alicdn.com/kf/Sabc1.jpg": "Hero logo tee front view"}}
 
 
 def test_build_variable_product_with_seo():
     skus = select_skus(parse_product(PRODUCT)["skus"], CFG)
-    payload, variations, images = build_product(CFG, _data(), skus, SEO, None, {"Clothing": 7},
+    payload, variations, images = build_product(CFG, _data(), skus, SEO, None, [7, 9],
                                                 tag_ids=[3, 4], seo_plugin="yoast", rename_images=True)
-    assert payload["type"] == "variable" and payload["categories"] == [{"id": 7}]
+    assert payload["type"] == "variable" and payload["categories"] == [{"id": 7}, {"id": 9}]
     assert payload["name"] == SEO["title"] and payload["slug"] == "hero-logo-tee"
     assert payload["short_description"] == "A soft cotton tee." and payload["tags"] == [{"id": 3}, {"id": 4}]
     assert payload["images"] == [{"src": "https://ae01.alicdn.com/kf/Sabc1/hero-logo-tee-1.jpg",
@@ -106,8 +185,9 @@ def test_build_simple_product_and_sheet_edits():
     skus = select_skus(parse_product(PRODUCT)["skus"], CFG)[:1]
     seo = apply_edits(SEO, {"Title": "My Own Title", "SEO title": "", "Meta description": " Edited. ", "Keyword": ""})
     assert seo["title"] == "My Own Title" and seo["seo_title"] == SEO["seo_title"] and seo["meta_description"] == "Edited."
-    payload, variations, _ = build_product(CFG, _data(), skus, seo, 20.99, {}, seo_plugin="rankmath")
+    payload, variations, _ = build_product(CFG, _data(), skus, seo, 20.99, seo_plugin="rankmath")
     assert payload["type"] == "simple" and variations == [] and payload["name"] == "My Own Title"
+    assert "categories" not in payload
     assert payload["regular_price"] == "20.99"                       # your price edit wins
     assert payload["images"][0]["src"] == "https://ae01.alicdn.com/kf/Sabc1.jpg"   # no rename unless verified
     assert {m["key"] for m in seo_meta("rankmath", seo)} >= {"rank_math_title", "rank_math_description", "rank_math_focus_keyword"}
@@ -124,11 +204,16 @@ def test_seo_image_url():
 def test_ai_output_is_cleaned_and_limited():
     sent = {1: "u1", 2: "u2", 3: "u3"}
     vision = ai.normalize_vision({
-        "fit_score": "8", "fit_reason": "Fits.", "brand_risk": "High", "category": "Not A Category",
+        "fit_score": "8", "fit_reason": "Fits.", "brand_risk": "High",
+        "categories": ["Men > Topwear > Tshirts", "women > topwear > tshirts", "Not A Category"],
+        "universe": "Marvel", "teams": ["The Avengers"], "characters": ["Spider-Man", "Iron Man"],
+        "extra_tags": ["glow in the dark", "none"],
         "product_type": "pullover hoodie", "visible_facts": ["black", "yellow logo"],
         "images": [{"n": 1, "verdict": "clean", "shows": "front view"}, {"n": 2, "verdict": "watermark"},
-                   {"n": "3", "verdict": "CLEAN", "shows": "back view"}]}, sent, ["Clothing"])
-    assert vision["clean_images"] == ["u1", "u3"] and vision["category"] == "" and vision["fit_score"] == 8.0
+                   {"n": "3", "verdict": "CLEAN", "shows": "back view"}]}, sent, Catalog(CATS, TAGS, CFG), CFG)
+    assert vision["clean_images"] == ["u1", "u3"] and vision["fit_score"] == 8.0
+    assert vision["categories"] == ["Men > Topwear > Tshirts", "Women > Topwear > Tshirts"]
+    assert vision["tags"] == ["MARVEL", "Avengers", "Spiderman", "Iron Man", "Glow in the Dark"]
     assert vision["brand_risk"] == "high" and vision["shows"] == {"u1": "front view", "u3": "back view"}
 
     copy = ai.normalize_copy({
@@ -137,13 +222,13 @@ def test_ai_output_is_cleaned_and_limited():
         "slug": "Bat Logo Hoodie!!", "short_description": "Cozy.",
         "description_html": '<p class="a">Authentic hoodie</p><script>x()</script><div><h3>Features</h3></div><ul><li>Soft</li></ul>',
         "specs": [{"name": "Material", "value": "Cotton"}, {"name": "", "value": "x"}],
-        "tags": ["Hoodie", "hoodie", "bat"], "alts": {"1": "Bat logo hoodie front view"}}, "Supplier title", ["u1", "u3"], CFG["seo"])
+        "alts": {"1": "Bat logo hoodie front view"}}, "Supplier title", ["u1", "u3"], CFG["seo"])
     assert copy["focus_keyword"] == "bat logo hoodie" and copy["slug"] == "bat-logo-hoodie"
     assert copy["title"] == "Bat Logo Hoodie Black Pullover"
     assert len(copy["seo_title"]) <= 60 and len(copy["meta_description"]) <= 155
     assert "licensed" not in copy["meta_description"].lower()
     assert copy["description_html"] == "<p>hoodie</p><h3>Features</h3><ul><li>Soft</li></ul>"
-    assert copy["specs"] == [{"name": "Material", "value": "Cotton"}] and copy["tags"] == ["hoodie", "bat"]
+    assert copy["specs"] == [{"name": "Material", "value": "Cotton"}] and "tags" not in copy
     assert copy["alts"] == {"u1": "Bat logo hoodie front view", "u3": "Bat Logo Hoodie Black Pullover"}
 
 
@@ -173,10 +258,12 @@ def test_search_and_freight_parsers():
 def test_dry_run_prints_a_row(capsys, tmp_path, monkeypatch):
     monkeypatch.setattr("src.util.DEBUG_DIR", tmp_path)
     row = {h: "" for h in HEADERS}
-    row.update({"Title": "'T", "Data": json.dumps({"seo": SEO, "gallery": ["u1"], "alts": {"u1": "alt one"}})})
+    row.update({"Title": "'T", "Tags": "MARVEL, Spiderman", "Category": "Men > Topwear > Tshirts\nWomen > Topwear > Tshirts",
+                "Data": json.dumps({"seo": SEO, "gallery": ["u1"], "alts": {"u1": "alt one"}})})
     DrySheet().add_rows([row])
     out = capsys.readouterr().out
-    assert "hero-logo-tee" in out and "alt one" in out
+    assert "hero-logo-tee" in out and "alt one" in out and "MARVEL, Spiderman" in out
+    assert "Men > Topwear > Tshirts | Women > Topwear > Tshirts" in out
 
 
 class _FakeTab:
@@ -190,7 +277,10 @@ class _FakeTab:
     def add_rows(self, n):
         self.row_count += n
 
-    def update(self, values, range_name, value_input_option):
+    def row_values(self, n):
+        return list(self.values[n - 1])
+
+    def update(self, values, range_name, value_input_option=None):
         self.updates.append((range_name, values))
 
 
@@ -235,3 +325,58 @@ def test_sheet_removes_blank_checkbox_rows_and_writes_under_last_product():
     s._tidy()
     s.add_rows([{"Title": "x", "Product ID": "'9"}])
     assert s.review.updates[0][0] == "A2"
+
+
+def test_sheet_gains_the_tags_column_without_shifting_rows():
+    from src.sheet import COL, Sheet
+    before = [h for h in HEADERS if h != "Tags"]                 # the sheet as an earlier version made it
+    tab, book = _FakeTab([before, ["x"] * len(before)]), _FakeBook()
+    book.worksheet = lambda name: tab
+    s = Sheet.__new__(Sheet)
+    s.book = book
+    s._add_new_columns()
+    at = COL["Tags"] - 1
+    assert book.requests[0] == {"insertDimension": {
+        "range": {"sheetId": 1, "dimension": "COLUMNS", "startIndex": at, "endIndex": at + 1}, "inheritFromBefore": True}}
+    assert tab.updates == [("A1", [HEADERS])]
+
+    tab.values[0], tab.updates, book.requests = list(HEADERS), [], []   # already up to date: nothing happens
+    s._add_new_columns()
+    assert book.requests == [] and tab.updates == []
+
+
+def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
+    from src import scout
+
+    class FakeSheet:
+        def __init__(self):
+            self.sets, self.logs = [], []
+
+        def rows(self):
+            blank = {h: "" for h in HEADERS}
+            return [
+                (2, {**blank, "Product ID": "11", "Status": "NEW", "Approve": "FALSE", "Title": "a",
+                     "Found": "2026-11-01", "Orders": "500", "Rating": "4.8"}),
+                (3, {**blank, "Product ID": "12", "Status": "NEW", "Approve": "TRUE"}),              # you ticked it
+                (4, {**blank, "Product ID": "13", "Status": "UPLOADED (draft)", "Approve": "TRUE"}),  # already in store
+                (5, {**blank, "Product ID": "14", "Status": "NEW", "Approve": "FALSE"}),
+            ]
+
+        def set(self, n, fields):
+            self.sets.append((n, fields))
+
+        def log(self, job, message):
+            self.logs.append(message)
+
+    def fake_evaluate(ae, cfg, cand, catalog, api_key, n, seen):
+        if cand["product_id"] == "14":
+            raise scout.Skip("rating too low", "rating 4.1")
+        assert cand["orders"] == 500 and cand["rating"] == 4.8
+        return {"Approve": "FALSE", "Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29"}
+
+    monkeypatch.setattr(scout, "evaluate", fake_evaluate)
+    sheet = FakeSheet()
+    scout.refresh(CFG, sheet, None, None, "key")
+    assert sheet.sets == [(2, {"Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-01"}),
+                          (5, {"Status": "DROPPED: rating too low (rating 4.1)"})]
+    assert "2 waiting rows re-checked: 1 updated" in sheet.logs[0]

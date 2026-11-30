@@ -1,7 +1,8 @@
 """Claude does two jobs per product.
 
 1. inspect_photos: a small, cheap vision model looks at every photo, drops
-   watermarked ones and scores how well the product fits the store.
+   watermarked ones, scores how well the product fits the store, and picks its
+   categories and tags (universe, team, characters).
 2. write_seo: a stronger model writes the SEO copy, only for products that
    passed step 1.
 """
@@ -13,6 +14,8 @@ import time
 
 import requests
 from PIL import Image
+
+from .catalog import canonical_tags, match_categories
 
 API = "https://api.anthropic.com/v1/messages"
 # USD per million tokens (input, output). Only used for the cost line in the log.
@@ -29,8 +32,11 @@ SUPPLIER TITLE: {title}
 VARIANTS: {variants}
 OUR PRICE: ${price}
 
-STORE CATEGORIES (choose one exactly as written, or "" if none fits):
+STORE CATEGORIES (copy a whole line exactly):
 {categories}
+
+TAGS THE STORE ALREADY USES (reuse the exact spelling whenever one applies):
+{store_tags}
 
 The product photos follow, numbered. Judge each photo:
 - "clean": a plain product photo. A design printed ON the product is fine.
@@ -45,7 +51,11 @@ Reply with JSON only, no other text:
  "fit_score": 0-10 (how well it suits this store and would sell there),
  "fit_reason": "one short sentence",
  "brand_risk": "low | medium | high (does it use a famous brand or character, which may need a licence?)",
- "category": "one category from the list, or empty",
+ "categories": ["1 to {max_categories} lines from the category list: the most specific ones that fit. An adult item that suits anyone goes in both its Men and its Women category. [] if nothing fits"],
+ "universe": "the franchise it belongs to: MARVEL, DC, or another one by name (for example Star Wars). Empty if none",
+ "teams": ["up to 2 teams or groups its characters are best known for, for example Avengers, Justice League, X-MEN, Guardians Of The Galaxy, Suicide Squad. [] if none"],
+ "characters": ["each character shown or named, by the name fans use, for example Spiderman, Iron Man, Harley Quinn. A character's emblem or costume counts. Only characters you are sure of. [] if none"],
+ "extra_tags": ["up to 3 more tags shoppers browse by, only when they clearly apply: the film or series it comes from, a standout feature (Glow in the Dark, LED Mask), a theme or occasion (Villain, Cosplay, Halloween). Never the product type, colour, size or material"],
  "product_type": "plain 2-5 word name of what this is, for example 'pullover hoodie'",
  "visible_facts": ["up to 6 short facts you can see: colours, the print or design, shape, closures, what is included"],
  "images": [{{"n": 1, "verdict": "clean", "shows": "at most 15 words: the view, colour or detail this photo shows"}}]
@@ -80,7 +90,6 @@ Reply with JSON only, no other text:
  "short_description": "1-2 sentences, at most 220 characters, plain text",
  "description_html": "150-220 words: <p>opening paragraph</p><h3>Features</h3><ul>4-6 <li> items</ul><h3>Details</h3><ul><li> items, the same shopper-relevant specs as below</ul>. Only these tags: p, h3, ul, li, strong.",
  "specs": [{{"name": "Material", "value": "..."}}] (up to 6 specs a shopper cares about: material, size, dimensions, weight, colour, pattern, closure, fit, age group. Leave out brand, origin, model numbers, item type, condition, packaging, certifications, chemical or electrical notes, and anything valued "none" or "no"),
- "tags": ["4-6 lowercase search tags"],
  "alts": {{"1": "caption for photo 1, at most 110 characters"}} (one entry per photo listed above)
 }}"""
 
@@ -206,7 +215,17 @@ def _store(cfg):
 
 # --- Step 1: photos and fit -------------------------------------------------
 
-def normalize_vision(raw, sent, categories):
+def _strings(value, limit):
+    value = [value] if isinstance(value, str) else (value if isinstance(value, list) else [])
+    return [v for v in value if isinstance(v, str) and v.strip()][:limit]
+
+
+def normalize_vision(raw, sent, catalog, cfg):
+    rules = cfg.get("tags") or {}
+    picked = _strings(raw.get("categories"), 6) or _strings(raw.get("category"), 1)
+    tags = (_strings(raw.get("universe"), 1) + _strings(raw.get("teams"), 2)
+            + _strings(raw.get("characters"), 5) + _strings(raw.get("extra_tags"), 3)
+            + list(rules.get("always") or []))
     verdicts, shows = {}, {}
     for item in raw.get("images", []):
         if isinstance(item, dict) and str(item.get("n", "")).isdigit():
@@ -219,7 +238,8 @@ def normalize_vision(raw, sent, categories):
         "fit_score": float(raw.get("fit_score") or 0),
         "fit_reason": _trim(raw.get("fit_reason"), 200),
         "brand_risk": _trim(raw.get("brand_risk"), 10).lower(),
-        "category": raw.get("category") if raw.get("category") in categories else "",
+        "categories": match_categories(picked, catalog.paths, (cfg.get("categories") or {}).get("max_per_product", 3)),
+        "tags": canonical_tags(tags, catalog.tags, rules.get("max", 10), rules.get("never") or []),
         "product_type": _trim(raw.get("product_type"), 60),
         "visible_facts": [_trim(f, 120) for f in raw.get("visible_facts", []) if isinstance(f, str)][:6],
         "clean_images": clean,
@@ -228,10 +248,12 @@ def normalize_vision(raw, sent, categories):
     }
 
 
-def inspect_photos(api_key, cfg, title, variants, price, categories, image_urls):
+def inspect_photos(api_key, cfg, title, variants, price, catalog, image_urls):
     content = [{"type": "text", "text": VISION_PROMPT.format(
         store=_store(cfg), title=title, variants=variants or "none", price=price,
-        categories="\n".join(f"- {c}" for c in categories) or "(none)",
+        categories="\n".join(catalog.paths) or "(none)",
+        store_tags=", ".join(catalog.tags_in_use[:150]) or "(none yet)",
+        max_categories=(cfg.get("categories") or {}).get("max_per_product", 3),
     )}]
     sent = {}
     for url in image_urls:
@@ -243,7 +265,7 @@ def inspect_photos(api_key, cfg, title, variants, price, categories, image_urls)
         content.append({"type": "text", "text": f"Photo {n}:"})
         content.append({"type": "image", "source": {"type": "base64", "media_type": img[0], "data": img[1]}})
     raw = _ask_json(api_key, cfg["ai"]["vision_model"], content)
-    return normalize_vision(raw, sent, categories)
+    return normalize_vision(raw, sent, catalog, cfg)
 
 
 # --- Step 2: SEO copy -------------------------------------------------------
@@ -251,7 +273,6 @@ def inspect_photos(api_key, cfg, title, variants, price, categories, image_urls)
 def normalize_copy(raw, title, photos, seo_cfg):
     new_title = _trim(_scrub(raw.get("title")) or title, 80)
     keyword = _trim(raw.get("focus_keyword"), 60).lower()
-    tags = [_trim(t, 30).lower() for t in raw.get("tags", []) if isinstance(t, str) and t.strip()]
     raw_alts = raw.get("alts") if isinstance(raw.get("alts"), dict) else {}
     alts = {}
     for i, url in enumerate(photos, start=1):
@@ -268,7 +289,6 @@ def normalize_copy(raw, title, photos, seo_cfg):
             {"name": _trim(s.get("name"), 40), "value": _trim(_scrub(s.get("value")), 120)}
             for s in raw.get("specs", []) if isinstance(s, dict) and s.get("name") and s.get("value")
         ][:8],
-        "tags": list(dict.fromkeys(tags))[: seo_cfg["tags_max"]],
         "alts": alts,
     }
 

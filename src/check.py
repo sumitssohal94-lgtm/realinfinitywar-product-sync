@@ -62,16 +62,26 @@ def catalog():
     """Print the store's categories and most-used tags (run with the 'catalog' option)."""
     from .woo import Woo
     woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
-    cats = woo.categories()
+    from .catalog import Catalog
+    from .util import load_config
+    cats, tags = woo.categories(), woo.tags()
+    catalog = Catalog(cats, tags, load_config())
+    counts = {c["id"]: c["count"] for c in cats}
+    print("CATEGORIES THE AI MAY USE: " + " | ".join(f"{p} ({counts[i]})" for p, i in catalog.paths.items()))
+    print("CATEGORIES LEFT OUT: " + " | ".join(sorted(set(catalog_all(cats)) - set(catalog.paths))))
+    print(f"TAGS ({len(tags)}): " + " | ".join(f"{t['name']} ({t['count']})" for t in tags[:150]))
+
+
+def catalog_all(cats):
+    """Every category path, including the ones the AI is told not to use."""
+    from .catalog import SEP, term_name
     by_id = {c["id"]: c for c in cats}
 
     def path(c):
         parent = by_id.get(c["parent"])
-        return (path(parent) + " > " if parent else "") + c["name"]
+        return (path(parent) + SEP if parent else "") + term_name(c)
 
-    print("CATEGORIES: " + " | ".join(sorted(f"{path(c)} ({c['count']})" for c in cats)))
-    tags = woo.tags()
-    print(f"TAGS ({len(tags)}): " + " | ".join(f"{t['name']} ({t['count']})" for t in tags[:150]))
+    return [path(c) for c in cats]
 
 
 if __name__ == "__main__":

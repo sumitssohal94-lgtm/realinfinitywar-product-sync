@@ -3,6 +3,8 @@ import time
 
 import requests
 
+from .catalog import tag_key
+
 
 class WooError(RuntimeError):
     pass
@@ -15,7 +17,7 @@ class Woo:
         self.key, self.secret = key, secret
         self.query_auth = False  # some hosts strip the auth header
         self._seo = None
-        self._tags = {}
+        self._tags = None
 
     def _req(self, method, path, params=None, json_body=None, timeout=60, retry=True):
         for attempt in range(3):
@@ -81,10 +83,15 @@ class Woo:
         return self._seo
 
     def tag_ids(self, names):
-        """Product tag IDs for these names, creating tags that don't exist yet."""
+        """Product tag IDs for these names. A tag the store already has is reused whatever
+        its spelling ("Spider-Man" finds "Spiderman"); only truly new tags are created."""
+        if self._tags is None:
+            self._tags = {}
+            for t in self.tags():                       # most used first, so the main spelling wins
+                self._tags.setdefault(tag_key(t["name"]), t["id"])
         ids = []
         for name in names:
-            key = name.strip().lower()
+            key = tag_key(name)
             if not key:
                 continue
             if key not in self._tags:
@@ -92,11 +99,12 @@ class Woo:
                     self._tags[key] = self._req("POST", "products/tags", json_body={"name": name}, retry=False)["id"]
                 except WooError:  # usually: the tag already exists
                     found = self._req("GET", "products/tags", params={"search": name, "per_page": 50})
-                    match = next((t["id"] for t in found if t["name"].strip().lower() == key), None)
+                    match = next((t["id"] for t in found if tag_key(t["name"]) == key), None)
                     if match is None:
                         continue
                     self._tags[key] = match
-            ids.append(self._tags[key])
+            if self._tags[key] not in ids:
+                ids.append(self._tags[key])
         return ids
 
     def find_by_sku(self, sku):

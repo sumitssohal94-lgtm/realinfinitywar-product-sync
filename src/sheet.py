@@ -11,10 +11,11 @@ HEADERS = [
     "Approve", "Status", "Image", "Title", "Price", "Cost+Ship", "Margin", "Fit",
     "Orders", "Rating", "Store", "Clean photos", "Brand risk", "AI note",
     "SEO title", "Meta description", "Keyword",
-    "AliExpress", "Product ID", "Category", "Store link", "Found", "Data",
+    "AliExpress", "Product ID", "Category", "Tags", "Store link", "Found", "Data",
 ]
 COL = {h: i + 1 for i, h in enumerate(HEADERS)}
-WIDTHS = {"Image": 110, "Title": 260, "AI note": 220, "SEO title": 260, "Meta description": 340, "Keyword": 160}
+WIDTHS = {"Image": 110, "Title": 260, "AI note": 220, "SEO title": 260, "Meta description": 340, "Keyword": 160,
+          "Category": 240, "Tags": 220}
 
 
 def _letter(n):
@@ -25,11 +26,18 @@ def _letter(n):
     return s
 
 
+def _width(sheet_id, index, pixels):
+    return {"updateDimensionProperties": {
+        "range": {"sheetId": sheet_id, "dimension": "COLUMNS", "startIndex": index, "endIndex": index + 1},
+        "properties": {"pixelSize": pixels}, "fields": "pixelSize"}}
+
+
 class Sheet:
     def __init__(self, service_account_json, sheet_id):
         creds = Credentials.from_service_account_info(
             json.loads(service_account_json), scopes=["https://www.googleapis.com/auth/spreadsheets"])
         self.book = gspread.authorize(creds).open_by_key(sheet_id)
+        self._add_new_columns()
         self.review = self._tab("Review", HEADERS, setup=self._format_review)
         self.logtab = self._tab("Log", ["Time (UTC)", "Job", "Message"])
         self._tidy()
@@ -47,14 +55,32 @@ class Sheet:
             ws.update(values=[headers], range_name="A1")
         return ws
 
+    def _add_new_columns(self):
+        """A sheet made by an earlier version: insert the columns added since then,
+        in place, so the rows already there stay lined up with their headings."""
+        try:
+            ws = self.book.worksheet("Review")
+        except gspread.WorksheetNotFound:
+            return
+        header = ws.row_values(1)
+        if "Product ID" not in header:
+            return
+        inserts = []
+        for i, name in enumerate(HEADERS):
+            if i < len(header) and header[i] == name:
+                continue
+            if name in header:
+                return                                   # columns were moved by hand; leave the sheet alone
+            inserts.append({"insertDimension": {
+                "range": {"sheetId": ws.id, "dimension": "COLUMNS", "startIndex": i, "endIndex": i + 1},
+                "inheritFromBefore": i > 0}})
+            header.insert(i, name)
+        if inserts:
+            self.book.batch_update({"requests": inserts + [_width(ws.id, COL[n] - 1, px) for n, px in WIDTHS.items()]})
+            ws.update(values=[HEADERS], range_name="A1")
+
     def _format_review(self, ws):
         sid = ws.id
-
-        def width(index, pixels):
-            return {"updateDimensionProperties": {
-                "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": index, "endIndex": index + 1},
-                "properties": {"pixelSize": pixels}, "fields": "pixelSize"}}
-
         data_col = COL["Data"] - 1
         requests_ = [
             {"updateSheetProperties": {"properties": {"sheetId": sid, "gridProperties": {"frozenRowCount": 1, "frozenColumnCount": 4}},
@@ -68,7 +94,7 @@ class Sheet:
                             "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP", "verticalAlignment": "MIDDLE"}},
                             "fields": "userEnteredFormat.wrapStrategy,userEnteredFormat.verticalAlignment"}},
         ]
-        requests_ += [width(COL[name] - 1, px) for name, px in WIDTHS.items()]
+        requests_ += [_width(sid, COL[name] - 1, px) for name, px in WIDTHS.items()]
         self.book.batch_update({"requests": requests_})
 
     # --- reading -------------------------------------------------------
@@ -174,10 +200,9 @@ class DrySheet:
             data = json.loads(r["Data"])
             print("=" * 78)
             for label in ("Title", "Price", "Cost+Ship", "Margin", "Fit", "Orders", "Rating", "Clean photos",
-                          "Brand risk", "AI note", "Category", "Keyword", "SEO title", "Meta description"):
-                print(f"{label:17}: {str(r.get(label, '')).lstrip(chr(39))}")
+                          "Brand risk", "AI note", "Category", "Tags", "Keyword", "SEO title", "Meta description"):
+                print(f"{label:17}: {str(r.get(label, '')).lstrip(chr(39)).replace(chr(10), ' | ')}")
             print(f"{'URL slug':17}: {data['seo']['slug']}")
-            print(f"{'Tags':17}: {', '.join(data['seo']['tags'])}")
             print(f"{'Short description':17}: {data['seo']['short_description']}")
             print(f"{'Description':17}: {data['seo']['description_html']}")
             for url in data["gallery"][:3]:

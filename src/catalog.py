@@ -1,0 +1,129 @@
+"""The store's own categories and tags, so new products are filed the way the store already files them."""
+import html
+import re
+
+SEP = " > "
+_ALIASES = {"dr": "doctor", "mr": "mister", "v": "vs", "&": "and", "mcu": "marvel", "dceu": "dc", "dcu": "dc"}
+_FILLER = {"comics", "comic", "universe", "studios", "cinematic", "extended", "entertainment"}
+_EMPTY = {"", "none", "na", "nil", "null", "unknown", "other", "various", "generic", "original"}
+_SANE = re.compile(r"^[\w .&'’:!+\-]{2,40}$")
+
+
+def term_name(term):
+    """A category's or tag's name as people read it (WooCommerce sends '&' as '&amp;')."""
+    return " ".join(html.unescape(str(term.get("name") or "")).split())
+
+
+# --- categories -------------------------------------------------------------
+
+def _path_key(text):
+    parts = [" ".join(p.split()) for p in html.unescape(str(text or "")).split(">")]
+    return SEP.join(p for p in parts if p).lstrip("-* ").lower()
+
+
+def category_paths(categories, never_use=()):
+    """{"Men > Topwear > Tshirts": id, ...} for every category a product may be filed under.
+
+    The store has the same name in several places (Men, Women and Kids each have
+    "Tshirts"), so a category is always identified by its full path. Left out:
+    "Uncategorized", anything listed in never_use (with its sub-categories), and
+    stray top-level categories that only repeat the name of a proper sub-category
+    (a lone "Keychain" next to "Collectibles > Keychain").
+    """
+    by_id = {c["id"]: c for c in categories}
+
+    def path(c, depth=0):
+        parent = by_id.get(c.get("parent"))
+        return (path(parent, depth + 1) + SEP if parent and depth < 10 else "") + term_name(c)
+
+    has_children = {c.get("parent") for c in categories}
+    nested_names = {term_name(c).lower() for c in categories if c.get("parent")}
+    blocked = {_path_key(n) for n in never_use} | {"uncategorized"}
+    out = {}
+    for c in categories:
+        full = path(c)
+        key = full.lower()
+        if any(key == b or key.startswith(b + SEP) for b in blocked):
+            continue
+        if not c.get("parent") and c["id"] not in has_children and key in nested_names:
+            continue
+        out[full] = c["id"]
+    return dict(sorted(out.items()))
+
+
+def match_categories(names, paths, limit=3):
+    """The store's category paths for these names.
+
+    Takes a full path, or a bare name when only one category has that name."""
+    by_path = {p.lower(): p for p in paths}
+    by_leaf = {}
+    for p in paths:
+        by_leaf.setdefault(p.split(SEP)[-1].lower(), []).append(p)
+    out = []
+    for name in names or []:
+        key = _path_key(name)
+        found = by_path.get(key)
+        if not found and len(by_leaf.get(key, [])) == 1:
+            found = by_leaf[key][0]
+        if found and found not in out:
+            out.append(found)
+    return out[:limit]
+
+
+def split_categories(text):
+    """Category cell from the sheet: one path per line (| or ; also work)."""
+    return [p.strip() for p in re.split(r"[\n|;]+", str(text or "")) if p.strip()]
+
+
+# --- tags -------------------------------------------------------------------
+
+def tag_key(name):
+    """One key for every spelling of a tag: 'Spider-Man', 'spiderman' and 'Spider Man' match."""
+    words = [_ALIASES.get(w, w) for w in re.findall(r"[a-z0-9]+|&", html.unescape(str(name or "")).lower())]
+    if len(words) > 1 and words[0] == "the":
+        words = words[1:]
+    while len(words) > 1 and words[-1] in _FILLER:     # "Marvel Comics" -> "marvel"
+        words.pop()
+    return "".join(words)
+
+
+def _tidy(name):
+    """Capitalise a new tag the way the store writes its tags."""
+    if any(ch.isupper() for ch in name):
+        return name
+    return " ".join(w[:1].upper() + w[1:] for w in name.split())
+
+
+def canonical_tags(names, store_tags=(), limit=10, never=()):
+    """Tags in the store's own spelling where the store already has them (MARVEL, Spiderman,
+    X-MEN), tidied where they are new. No duplicates, no empty or blocked ones."""
+    known = {}
+    for t in store_tags:                                # most used first, so the main spelling wins
+        known.setdefault(tag_key(t), t)
+    blocked = {tag_key(n) for n in never} | _EMPTY
+    out, seen = [], set()
+    for name in names or []:
+        name = " ".join(html.unescape(str(name or "")).split()).strip(" ,;.#")
+        key = tag_key(name)
+        if key in seen or key in blocked or len(name) > 40:
+            continue
+        seen.add(key)
+        out.append(known.get(key) or _tidy(name))
+    return out[:limit]
+
+
+def split_tags(text):
+    """Tags cell from the sheet: separated by commas (new lines or ; also work)."""
+    return [t.strip() for t in re.split(r"[,\n;|]+", str(text or "")) if t.strip()]
+
+
+class Catalog:
+    """The store's categories and tags, read once per run."""
+
+    def __init__(self, categories, tags, cfg):
+        rules = cfg.get("categories") or {}
+        self.paths = category_paths(categories, rules.get("never_use") or [])   # what the AI may choose from
+        self.all_paths = category_paths(categories)                              # what you may type in the sheet
+        named = [(term_name(t), t.get("count") or 0) for t in tags]
+        self.tags = [n for n, _ in named if n]
+        self.tags_in_use = [n for n, count in named if count > 0 and _SANE.match(n)]

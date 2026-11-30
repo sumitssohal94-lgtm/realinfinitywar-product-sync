@@ -9,9 +9,10 @@ from . import ai
 from .aliexpress import (AliExpress, parse_freight, parse_product, parse_search,
                          pick_shipping, select_skus)
 from .auth import ensure_token
+from .catalog import Catalog
 from .pricing import margin, price_for
 from .sheet import DrySheet, Sheet
-from .util import dump_debug, env, load_config, shape, sheet_text
+from .util import dump_debug, env, load_config, shape, sheet_text, to_float
 from .woo import Woo
 
 
@@ -43,7 +44,7 @@ def run_settings(cfg):
     return {"queries": queries, "rows": rows, "candidates": candidates, "pages": pages}
 
 
-def evaluate(ae, cfg, candidate, categories, api_key, debug_count, seen_listings):
+def evaluate(ae, cfg, candidate, catalog, api_key, debug_count, seen_listings):
     f, store = cfg["filters"], cfg["store"]
     pid = candidate["product_id"]
     raw = ae.product_get(pid, store["ship_to_country"], store["currency"], store["language"])
@@ -108,8 +109,8 @@ def evaluate(ae, cfg, candidate, categories, api_key, debug_count, seen_listings
     to_check = list(dict.fromkeys(p["images"] + variant_images))[: cfg["ai"]["max_images_per_product"]]
     variants = variant_summary(skus)
 
-    # Step 1 (cheap): photos and fit.
-    vision = ai.inspect_photos(api_key, cfg, p["title"], variants, price, categories, to_check)
+    # Step 1 (cheap): photos, fit, categories and tags.
+    vision = ai.inspect_photos(api_key, cfg, p["title"], variants, price, catalog, to_check)
     if vision["fit_score"] < f["min_fit_score"]:
         raise Skip("low fit score", f"fit {vision['fit_score']}: {vision['fit_reason']}")
     clean = vision["clean_images"]
@@ -123,10 +124,11 @@ def evaluate(ae, cfg, candidate, categories, api_key, debug_count, seen_listings
     # Step 2 (only for products that passed): SEO copy.
     seo = ai.write_seo(api_key, cfg, p["title"], variants, p["specs"], vision, gallery + clean_variants)
     alts = seo.pop("alts")
+    seo["tags"] = vision["tags"]
 
     data = {
-        "product_id": pid, "shipping": ship["fee"], "ship_method": ship["method"], "ship_days": ship["days"],
-        "suggested_price": price, "cost_snapshot": cheapest["price"], "category": vision["category"],
+        "v": 2, "product_id": pid, "shipping": ship["fee"], "ship_method": ship["method"], "ship_days": ship["days"],
+        "suggested_price": price, "cost_snapshot": cheapest["price"], "categories": vision["categories"],
         "gallery": gallery, "variant_images": clean_variants, "alts": alts, "seo": seo,
     }
     seen_listings.update(fingerprints)
@@ -153,7 +155,8 @@ def evaluate(ae, cfg, candidate, categories, api_key, debug_count, seen_listings
         "Keyword": sheet_text(seo["focus_keyword"]),
         "AliExpress": f'=HYPERLINK("{link}","Open")',
         "Product ID": "'" + pid,
-        "Category": data["category"],
+        "Category": "\n".join(vision["categories"]),
+        "Tags": sheet_text(", ".join(vision["tags"])),
         "Store link": "",
         "Found": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         "Data": json.dumps(data, separators=(",", ":")),
@@ -176,8 +179,11 @@ def run(cfg, sheet):
     settings = run_settings(cfg)
     ae = AliExpress(env("AE_APP_KEY"), env("AE_APP_SECRET"), ensure_token())
     woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
-    categories = sorted({c["name"] for c in woo.categories() if c["name"] != "Uncategorized"})
+    catalog = Catalog(woo.categories(), woo.tags(), cfg)
+    print(f"Store: {len(catalog.paths)} categories to choose from, {len(catalog.tags_in_use)} tags in use")
     api_key = env("ANTHROPIC_API_KEY")
+    if env("REFRESH", required=False):
+        return refresh(cfg, sheet, ae, catalog, api_key)
 
     known = sheet.product_ids()
     seen, per_query = set(), []
@@ -208,7 +214,7 @@ def run(cfg, sheet):
             break
         print(f"Checking {cand['product_id']} {cand['title'][:60]}")
         try:
-            rows.append(evaluate(ae, cfg, cand, categories, api_key, n, seen_listings))
+            rows.append(evaluate(ae, cfg, cand, catalog, api_key, n, seen_listings))
         except Skip as s:
             reasons[str(s)] += 1
             print(f"  skipped: {s} ({s.detail})" if s.detail else f"  skipped: {s}")
@@ -223,6 +229,37 @@ def run(cfg, sheet):
     sheet.log("find", f"Searched: {'; '.join(settings['queries'])}. {len(seen)} new search results, "
                       f"{len(rows)} added to Review. Skipped - {skipped}. "
                       f"AI calls: {checks}, about ${ai.cost_usd():.2f} ({usage})")
+
+
+def refresh(cfg, sheet, ae, catalog, api_key):
+    """Re-check the products still waiting in the sheet with today's rules (price, photos,
+    categories, tags, SEO copy). Rows you already ticked or uploaded are left alone."""
+    waiting = [(n, r) for n, r in sheet.rows()
+               if r["Product ID"] and r["Status"].strip().upper() == "NEW" and r["Approve"].upper() != "TRUE"]
+    reasons, updated, seen_listings = Counter(), 0, set()
+    for i, (n, old) in enumerate(waiting):
+        pid = old["Product ID"].lstrip("'")
+        print(f"Re-checking row {n}: {pid} {old['Title'][:60]}")
+        cand = {"product_id": pid, "title": old["Title"],
+                "rating": to_float(old["Rating"]), "orders": to_float(old["Orders"])}
+        try:
+            row = evaluate(ae, cfg, cand, catalog, api_key, i, seen_listings)
+        except Skip as s:
+            reasons[str(s)] += 1
+            print(f"  no longer passes: {s} ({s.detail})" if s.detail else f"  no longer passes: {s}")
+            sheet.set(n, {"Status": f"DROPPED: {s}" + (f" ({s.detail})" if s.detail else "")})
+            continue
+        except Exception as e:
+            reasons["error"] += 1
+            print(f"  error: {e}")
+            continue
+        row.pop("Approve")
+        row["Found"] = old["Found"] or row["Found"]
+        sheet.set(n, row)
+        updated += 1
+    dropped = ", ".join(f"{k}: {v}" for k, v in reasons.most_common()) or "none"
+    sheet.log("refresh", f"{len(waiting)} waiting rows re-checked: {updated} updated. Dropped - {dropped}. "
+                         f"AI cost about ${ai.cost_usd():.2f}")
 
 
 if __name__ == "__main__":
