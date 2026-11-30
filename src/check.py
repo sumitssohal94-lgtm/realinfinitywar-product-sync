@@ -105,6 +105,10 @@ if __name__ == "__main__":
     if env("SHOW_CATALOG", required=False):
         catalog()
         sys.exit(0)
+    if env("SHOW_PROBE", required=False):
+        from .probe import main as probe
+        probe()
+        sys.exit(0)
     check("Google Sheet", sheet)
     check("WooCommerce", woocommerce)
     check("SEO plugin", seo_plugin)

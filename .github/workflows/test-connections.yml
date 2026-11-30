@@ -6,6 +6,10 @@ on:
         description: "Instead of testing, list the store's categories and tags"
         type: boolean
         default: false
+      probe:
+        description: "Instead of testing, report facts about the store's existing products"
+        type: boolean
+        default: false
 concurrency:
   group: check
   cancel-in-progress: false
@@ -27,6 +31,7 @@ jobs:
       SHEET_ID: ${{ vars.SHEET_ID }}
       GH_TOKEN: ${{ secrets.GH_PAT }}
       SHOW_CATALOG: ${{ inputs.catalog && '1' || '' }}
+      SHOW_PROBE: ${{ inputs.probe && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
