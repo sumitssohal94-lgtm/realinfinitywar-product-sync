@@ -58,7 +58,26 @@ def ai_key():
     return f"Claude key works ({cfg['vision_model']} for photos, {cfg['copy_model']} for SEO copy)"
 
 
+def catalog():
+    """Print the store's categories and most-used tags (run with the 'catalog' option)."""
+    from .woo import Woo
+    woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
+    cats = woo.categories()
+    by_id = {c["id"]: c for c in cats}
+
+    def path(c):
+        parent = by_id.get(c["parent"])
+        return (path(parent) + " > " if parent else "") + c["name"]
+
+    print("CATEGORIES: " + " | ".join(sorted(f"{path(c)} ({c['count']})" for c in cats)))
+    tags = woo.tags()
+    print(f"TAGS ({len(tags)}): " + " | ".join(f"{t['name']} ({t['count']})" for t in tags[:150]))
+
+
 if __name__ == "__main__":
+    if env("SHOW_CATALOG", required=False):
+        catalog()
+        sys.exit(0)
     check("Google Sheet", sheet)
     check("WooCommerce", woocommerce)
     check("SEO plugin", seo_plugin)

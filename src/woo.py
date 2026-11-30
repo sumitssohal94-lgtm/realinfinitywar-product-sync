@@ -57,6 +57,16 @@ class Woo:
                 return cats
             page += 1
 
+    def tags(self):
+        """All product tags, most used first."""
+        tags, page = [], 1
+        while True:
+            batch = self._req("GET", "products/tags", params={"per_page": 100, "page": page, "orderby": "count", "order": "desc"})
+            tags.extend(batch)
+            if len(batch) < 100 or page >= 10:
+                return tags
+            page += 1
+
     def seo_plugin(self):
         """Which SEO plugin the store runs: yoast, rankmath, seopress, aioseo or none."""
         if self._seo is None:

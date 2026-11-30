@@ -1,6 +1,11 @@
 name: Test connections
 on:
   workflow_dispatch:
+    inputs:
+      catalog:
+        description: "Instead of testing, list the store's categories and tags"
+        type: boolean
+        default: false
 concurrency:
   group: check
   cancel-in-progress: false
@@ -21,6 +26,7 @@ jobs:
       GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
       SHEET_ID: ${{ vars.SHEET_ID }}
       GH_TOKEN: ${{ secrets.GH_PAT }}
+      SHOW_CATALOG: ${{ inputs.catalog && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
