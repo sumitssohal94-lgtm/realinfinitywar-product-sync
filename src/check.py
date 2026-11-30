@@ -54,7 +54,7 @@ def ai_key():
     from .ai import _call
     cfg = load_config()["ai"]
     for model in dict.fromkeys((cfg["vision_model"], cfg["copy_model"])):
-        _call(env("ANTHROPIC_API_KEY"), model, [{"type": "text", "text": "Reply with the word OK."}], max_tokens=50)
+        _call(env("ANTHROPIC_API_KEY"), model, [{"type": "text", "text": 'Reply with exactly this JSON: {"ok": true}'}], max_tokens=2000)
     return f"Claude key works ({cfg['vision_model']} for photos, {cfg['copy_model']} for SEO copy)"
 
 
