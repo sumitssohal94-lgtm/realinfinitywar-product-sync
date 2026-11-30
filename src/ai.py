@@ -15,7 +15,7 @@ import time
 import requests
 from PIL import Image
 
-from .catalog import canonical_tags, match_categories, one_per_branch
+from .catalog import canonical_tags, match_categories, one_per_branch, tag_key
 
 API = "https://api.anthropic.com/v1/messages"
 # USD per million tokens (input, output). Only used for the cost line in the log.
@@ -223,9 +223,11 @@ def _strings(value, limit):
 def normalize_vision(raw, sent, catalog, cfg):
     rules = cfg.get("tags") or {}
     picked = _strings(raw.get("categories"), 6) or _strings(raw.get("category"), 1)
-    tags = (_strings(raw.get("universes") or raw.get("universe"), 2) + _strings(raw.get("teams"), 2)
-            + _strings(raw.get("characters"), 5) + _strings(raw.get("extra_tags"), 3)
-            + list(rules.get("always") or []))
+    teams, characters = _strings(raw.get("teams"), 2), _strings(raw.get("characters"), 5)
+    # The universe and team tags the store itself puts on products with these characters.
+    learned = [t for name in characters + teams for t in catalog.companions.get(tag_key(name), [])]
+    tags = (_strings(raw.get("universes") or raw.get("universe"), 2) + teams + learned + characters
+            + _strings(raw.get("extra_tags"), 3) + list(rules.get("always") or []))
     verdicts, shows = {}, {}
     for item in raw.get("images", []):
         if isinstance(item, dict) and str(item.get("n", "")).isdigit():

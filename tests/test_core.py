@@ -4,7 +4,7 @@ import json
 
 from src import ai
 from src.aliexpress import AliExpress, parse_freight, parse_product, parse_search, pick_shipping, select_skus
-from src.catalog import Catalog, canonical_tags, match_categories, one_per_branch, split_tags
+from src.catalog import Catalog, canonical_tags, companions, match_categories, one_per_branch, split_tags
 from src.pricing import price_for, scaled
 from src.scout import run_settings
 from src.sheet import DrySheet, HEADERS
@@ -72,6 +72,20 @@ def test_tags_reuse_the_stores_spelling():
     assert cat.tags_in_use == ["MARVEL", "DC", "Avengers", "Spiderman", "Iron Man", "Glow in the Dark", "X-MEN",
                                "Antman", "Agents Of S.H.I.E.L.D."]   # no unused, garbled or 'never' tags (Black)
     assert split_tags("MARVEL, Spiderman;Glow in the Dark\nX-MEN") == ["MARVEL", "Spiderman", "Glow in the Dark", "X-MEN"]
+
+
+def test_universe_and_team_are_learned_from_the_stores_own_products():
+    from collections import Counter
+    totals = Counter({"MARVEL": 100, "Avengers": 70, "Spiderman": 10, "Deadpool": 8, "Glow in the Dark": 6, "Rare": 2})
+    pairs = Counter({("Spiderman", "MARVEL"): 10, ("Spiderman", "Avengers"): 9, ("MARVEL", "Avengers"): 70,
+                     ("Avengers", "MARVEL"): 70, ("Deadpool", "MARVEL"): 8, ("Deadpool", "Avengers"): 2,
+                     ("MARVEL", "Spiderman"): 10, ("Rare", "MARVEL"): 2})
+    learned = companions(totals, pairs)
+    assert learned == {"spiderman": ["MARVEL", "Avengers"], "avengers": ["MARVEL"], "deadpool": ["MARVEL"]}
+    # MARVEL does not pull in Avengers (narrower), and a tag on 2 products is too little to learn from.
+    cat = Catalog(CATS, TAGS, CFG, (totals, pairs))
+    vision = ai.normalize_vision({"characters": ["Spider-Man"], "extra_tags": ["Glow in the Dark"], "images": []}, {}, cat, CFG)
+    assert vision["tags"] == ["MARVEL", "Avengers", "Spiderman", "Glow in the Dark"]
 
 
 def test_upload_uses_the_sheets_tags_and_categories():

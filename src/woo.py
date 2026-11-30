@@ -1,5 +1,6 @@
 """WooCommerce REST API client."""
 import time
+from collections import Counter
 
 import requests
 
@@ -68,6 +69,19 @@ class Woo:
             if len(batch) < 100 or page >= 10:
                 return tags
             page += 1
+
+    def tag_habits(self, max_pages=40):
+        """How the store's own products combine tags: (products per tag, products per pair of tags)."""
+        totals, pairs = Counter(), Counter()
+        for page in range(1, max_pages + 1):
+            batch = self._req("GET", "products", params={"per_page": 100, "page": page, "_fields": "id,tags"})
+            for product in batch:
+                names = sorted({t["name"] for t in product.get("tags") or []})
+                totals.update(names)
+                pairs.update((a, b) for a in names for b in names if a != b)
+            if len(batch) < 100:
+                break
+        return totals, pairs
 
     def seo_plugin(self):
         """Which SEO plugin the store runs: yoast, rankmath, seopress, aioseo or none."""

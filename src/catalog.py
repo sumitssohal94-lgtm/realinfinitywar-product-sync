@@ -124,6 +124,19 @@ def canonical_tags(names, store_tags=(), limit=10, never=()):
     return out[:limit]
 
 
+def companions(totals, pairs, min_products=5, share=0.6):
+    """{tag key: [broader tags]} learned from the store's own products.
+
+    If most products tagged Spiderman are also tagged MARVEL and Avengers, a new Spiderman
+    product gets those two as well. Only broader tags count (ones on more products than the
+    tag itself), so MARVEL never drags Avengers onto every Marvel product."""
+    out = {}
+    for (a, b), together in pairs.items():
+        if totals[a] >= min_products and totals[b] > totals[a] and together / totals[a] >= share:
+            out.setdefault(tag_key(a), []).append((totals[b], term_name({"name": b})))
+    return {key: [name for _, name in sorted(found, reverse=True)] for key, found in out.items()}
+
+
 def split_tags(text):
     """Tags cell from the sheet: separated by commas (new lines or ; also work)."""
     return [t.strip() for t in re.split(r"[,\n;|]+", str(text or "")) if t.strip()]
@@ -132,8 +145,9 @@ def split_tags(text):
 class Catalog:
     """The store's categories and tags, read once per run."""
 
-    def __init__(self, categories, tags, cfg):
+    def __init__(self, categories, tags, cfg, habits=None):
         rules = cfg.get("categories") or {}
+        self.companions = companions(*habits) if habits else {}
         self.paths = category_paths(categories, rules.get("never_use") or [])   # what the AI may choose from
         self.all_paths = category_paths(categories)                              # what you may type in the sheet
         named = [(term_name(t), t.get("count") or 0) for t in tags]

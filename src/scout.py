@@ -179,8 +179,14 @@ def run(cfg, sheet):
     settings = run_settings(cfg)
     ae = AliExpress(env("AE_APP_KEY"), env("AE_APP_SECRET"), ensure_token())
     woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
-    catalog = Catalog(woo.categories(), woo.tags(), cfg)
-    print(f"Store: {len(catalog.paths)} categories to choose from, {len(catalog.tags_in_use)} tags in use")
+    try:
+        habits = woo.tag_habits()
+    except Exception as e:      # nice to have; tagging still works without it
+        print(f"(could not read how existing products are tagged: {e})")
+        habits = None
+    catalog = Catalog(woo.categories(), woo.tags(), cfg, habits)
+    print(f"Store: {len(catalog.paths)} categories to choose from, {len(catalog.tags_in_use)} tags in use, "
+          f"{len(catalog.companions)} tags with a learned universe or team")
     api_key = env("ANTHROPIC_API_KEY")
     if env("REFRESH", required=False):
         return refresh(cfg, sheet, ae, catalog, api_key)

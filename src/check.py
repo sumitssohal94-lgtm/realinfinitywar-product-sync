@@ -62,10 +62,22 @@ def catalog():
     """Print the store's categories and most-used tags (run with the 'catalog' option)."""
     from .woo import Woo
     woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
-    from .catalog import Catalog
+    from .catalog import Catalog, tag_key, term_name
     from .util import load_config
     cats, tags = woo.categories(), woo.tags()
-    catalog = Catalog(cats, tags, load_config())
+    totals, pairs = woo.tag_habits()
+    catalog = Catalog(cats, tags, load_config(), (totals, pairs))
+    names = {}
+    for t in tags:
+        names.setdefault(tag_key(t["name"]), term_name(t))
+    print("TAG HABITS: " + " | ".join(
+        f"{names.get(k, k)} ({totals.get(names.get(k, k), 0)}) -> {', '.join(v)}" for k, v in catalog.companions.items()))
+    seen = {}
+    for (a, b), n in pairs.items():      # for judging the rule: the strongest pairings, whatever their direction
+        if totals[a] >= 5 and totals[b] > totals[a]:
+            seen.setdefault(a, []).append(f"{b} {n * 100 // totals[a]}%")
+    print("TAG PAIRS: " + " | ".join(f"{a} ({totals[a]}): {', '.join(sorted(v, key=lambda x: -int(x.rsplit(' ', 1)[1][:-1]))[:4])}"
+                                     for a, v in sorted(seen.items(), key=lambda kv: -totals[kv[0]])))
     counts = {c["id"]: c["count"] for c in cats}
     print("CATEGORIES THE AI MAY USE: " + " | ".join(f"{p} ({counts[i]})" for p, i in catalog.paths.items()))
     print("CATEGORIES LEFT OUT: " + " | ".join(sorted(set(catalog_all(cats)) - set(catalog.paths))))
