@@ -7,7 +7,7 @@ import requests
 from .aliexpress import AliExpress, parse_product, select_skus
 from .auth import ensure_token
 from .catalog import (Catalog, canonical_tags, match_categories, split_categories,
-                      split_tags)
+                      split_tags, tag_key)
 from .pricing import price_for, scaled
 from .sheet import Sheet
 from .util import env, load_config, to_float
@@ -69,8 +69,10 @@ def row_tags(cfg, data, row, catalog):
     """Tags for this row, in the store's spelling. The sheet's Tags cell is what counts;
     rows made before that column existed fall back to what was saved with them."""
     rules = cfg.get("tags") or {}
-    cell = split_tags(row.get("Tags"))
-    names = cell if (cell or data.get("v", 1) >= 2) else data.get("seo", {}).get("tags", [])
+    names = split_tags(row.get("Tags"))
+    if not names and data.get("v", 1) < 2:
+        known = {tag_key(t) for t in catalog.tags}       # old rows carried free-form search tags:
+        names = [t for t in data.get("seo", {}).get("tags", []) if tag_key(t) in known]   # keep only real store tags
     return canonical_tags(names, catalog.tags, rules.get("max", 10), rules.get("never") or [])
 
 

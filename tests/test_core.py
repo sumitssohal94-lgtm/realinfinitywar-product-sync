@@ -76,8 +76,8 @@ def test_upload_uses_the_sheets_tags_and_categories():
     new = {"v": 2, "categories": ["Men > Topwear > Tshirts"], "seo": {"tags": ["MARVEL"]}}
     assert row_tags(CFG, new, {"Tags": "marvel, spider-man, Moon Knight"}, cat) == ["MARVEL", "Spiderman", "Moon Knight"]
     assert row_tags(CFG, new, {"Tags": ""}, cat) == []                      # you emptied the cell: no tags
-    old = {"category": "Keychain", "seo": {"tags": ["spiderman", "marvel"]}}  # a row from before the Tags column
-    assert row_tags(CFG, old, {"Tags": ""}, cat) == ["Spiderman", "MARVEL"]
+    old = {"category": "Keychain", "seo": {"tags": ["spiderman", "marvel", "spider keychain"]}}  # a row from before the Tags column
+    assert row_tags(CFG, old, {"Tags": ""}, cat) == ["Spiderman", "MARVEL"]   # never invents new store tags from old rows
     assert row_category_ids(CFG, new, {"Category": "Men > Topwear > Tshirts\nWomen > Topwear > Tshirts"}, cat) == [3, 6]
     assert row_category_ids(CFG, new, {"Category": ""}, cat) == [3]
     assert row_category_ids(CFG, old, {"Category": "Keychain"}, cat) == [8]

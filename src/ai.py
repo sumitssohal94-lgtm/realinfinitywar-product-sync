@@ -51,7 +51,7 @@ Reply with JSON only, no other text:
  "fit_score": 0-10 (how well it suits this store and would sell there),
  "fit_reason": "one short sentence",
  "brand_risk": "low | medium | high (does it use a famous brand or character, which may need a licence?)",
- "categories": ["1 to {max_categories} lines from the category list: the most specific ones that fit. An adult item that suits anyone goes in both its Men and its Women category. [] if nothing fits"],
+ "categories": ["the one line from the category list that fits best, as specific as possible. Add another line (at most {max_categories} in all) only when the product belongs there just as much: an adult item that suits anyone goes in both its Men and its Women category. [] if nothing fits"],
  "universe": "the franchise it belongs to: MARVEL, DC, or another one by name (for example Star Wars). Empty if none",
  "teams": ["up to 2 teams or groups its characters are best known for, for example Avengers, Justice League, X-MEN, Guardians Of The Galaxy, Suicide Squad. [] if none"],
  "characters": ["each character shown or named, by the name fans use, for example Spiderman, Iron Man, Harley Quinn. A character's emblem or costume counts. Only characters you are sure of. [] if none"],
