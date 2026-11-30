@@ -403,3 +403,222 @@ def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
                           (5, {"Status": "DROPPED: rating too low (rating 4.1)"}),
                           (7, {"Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29"})]   # row 6 untouched
     assert "4 waiting rows re-checked: 2 updated, 1 left as they were" in sheet.logs[0]
+
+
+# --- duplicates: photo fingerprints, the store index, History and Reject -----------------
+
+def _picture(seed, size=400, logo=None):
+    """A made-up product photo: coloured shapes on white. logo: a different print on the same item."""
+    import random
+    from PIL import Image, ImageDraw, ImageFilter
+    rnd = random.Random(seed)
+    img = Image.new("RGB", (size, size), (255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    for _ in range(rnd.randint(4, 8)):
+        x, y = rnd.randint(int(size * .2), int(size * .6)), rnd.randint(int(size * .2), int(size * .6))
+        box = [x, y, x + rnd.randint(size // 12, size // 3), y + rnd.randint(size // 12, size // 3)]
+        (draw.ellipse if rnd.random() < .5 else draw.rectangle)(box, fill=tuple(rnd.randint(0, 255) for _ in range(3)))
+    if logo is not None:
+        draw.ellipse([size * .42, size * .42, size * .58, size * .58], fill=(logo, 255 - logo, 60))
+    return img.filter(ImageFilter.GaussianBlur(1))
+
+
+def _smaller(img, size=300):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    img.resize((size, size), Image.LANCZOS).save(buf, "JPEG", quality=60)
+    return Image.open(io.BytesIO(buf.getvalue())).convert("RGB")
+
+
+def _loaded(img, url="find"):
+    from src import photos
+    return {"url": url, "prints": photos.fingerprints(img), "tiny": photos.tiny(img)}
+
+
+def test_fingerprints_know_the_same_picture_from_a_different_one():
+    from src import photos
+    a = _picture(1)
+    whole, product = min(photos.distance(x, y) for x in photos.fingerprints(a) for y in photos.fingerprints(_smaller(a)))
+    assert whole <= 12 and product <= 6                                   # same picture, smaller and re-saved
+    whole, _ = min(photos.distance(x, y) for x in photos.fingerprints(a) for y in photos.fingerprints(_picture(2)))
+    assert whole > 60                                                     # a different product
+    worst, average = photos.closest_look(photos.tiny(a), photos.tiny(_smaller(a)))
+    assert worst <= 16 and average <= 6
+    worst, _ = photos.closest_look(photos.tiny(_picture(1, logo=10)), photos.tiny(_smaller(_picture(1, logo=200))))
+    assert worst > 16                                                     # same mug, another logo: not the same picture
+    tall = _picture(3).resize((300, 400))
+    assert len(photos.fingerprints(tall)) == 2 and len(photos.tiny(tall)) == 2   # also judged by its centre square
+    assert photos.thumbnail_url("https://x/wp-content/uploads/a.b.jpeg") == "https://x/wp-content/uploads/a.b-300x300.jpeg"
+
+
+def _store(monkeypatch):
+    """Three store products: 1 and 2 have their own main photo and share a size chart; 3 has one photo."""
+    from src import dedupe, photos
+    pictures = {"p1": _picture(1), "p2": _picture(2), "p3": _picture(3), "chart": _picture(99)}
+    monkeypatch.setattr(photos, "store_photo", lambda src: _smaller(pictures[src]) if src in pictures else None)
+    products = [
+        {"id": 1, "name": "Spiderman Mug", "permalink": "https://x/p/1/", "images": [{"src": "p1"}, {"src": "chart"}],
+         "categories": [{"id": 10}], "tags": [{"id": 5}]},
+        {"id": 2, "name": "Batman Mug", "permalink": "https://x/p/2/", "images": [{"src": "p2"}, {"src": "chart"}],
+         "categories": [{"id": 10}], "tags": [{"id": 6}]},
+        {"id": 3, "name": "Spiderman Cup &amp; Lid", "permalink": "https://x/p/3/", "images": [{"src": "p3"}, {"src": "gone"}],
+         "categories": [{"id": 10}], "tags": [{"id": 5}]},
+        {"id": 4, "name": "No photos", "permalink": "https://x/p/4/", "images": [], "categories": [], "tags": []},
+    ]
+    return dedupe, pictures, products
+
+
+def test_store_photos_are_fingerprinted_once_and_shared_pictures_are_left_out(monkeypatch):
+    dedupe, pictures, products = _store(monkeypatch)
+    rows, done = dedupe.update_store_index(products, {})
+    assert done == 3 and [r[0] for r in rows] == ["1", "2", "3"] and rows[2][1] == "Spiderman Cup & Lid"
+    assert rows[0][4].count("|") == 1 and rows[2][4].endswith("|")       # one group per photo; the unreadable one is empty
+    saved = {r[0]: {"key": r[3], "prints": r[4]} for r in rows}
+    assert dedupe.update_store_index(products, saved)[1] == 0            # nothing changed: nothing to do
+    products[0]["images"][0]["src"] = "p3"                               # a product got a new main photo
+    assert dedupe.update_store_index(products, saved)[1] == 1
+    index, left_out = dedupe.index_from_rows(rows)
+    assert left_out == 2                                                 # the size chart products 1 and 2 both show
+    assert sorted({(ref["id"], ref["photo"]) for _, _, ref in index.entries}) == [("1", 0), ("2", 0), ("3", 0)]
+
+
+class _MemorySheet:
+    """Just enough of the sheet for the memory: Review rows, History, the store index."""
+
+    def __init__(self, rows=(), history=()):
+        self._rows, self._history, self.index, self.logs = list(rows), list(history), {}, []
+
+    def rows(self):
+        return [(n, r) for n, r in enumerate(self._rows, start=2)]
+
+    def history(self):
+        return list(self._history)
+
+    def add_history(self, events):
+        self._history += events
+
+    def take_rejected(self):
+        gone = [r for r in self._rows if r["Reject"] == "TRUE"]
+        self._rows = [r for r in self._rows if r["Reject"] != "TRUE"]
+        return gone
+
+    def store_index(self):
+        return self.index
+
+    def save_store_index(self, rows):
+        self.index = {r[0]: {"key": r[3], "prints": r[4]} for r in rows}
+
+    def log(self, job, message):
+        self.logs.append(message)
+
+
+def _row(pid, status="NEW", reject="FALSE", picture=None, title="T"):
+    """A Review row. picture: the seed of its (made-up) main photo, kept at the address 'find-<seed>'."""
+    from src import photos
+    row = {h: "" for h in HEADERS}
+    shown = [[f"find-{picture}", " ".join(photos.fingerprints(_picture(picture)))]] if picture is not None else []
+    row.update({"Product ID": pid, "Status": status, "Reject": reject, "Approve": "FALSE", "Title": title,
+                "Data": json.dumps({"photos": shown, "gallery": []})})
+    return row
+
+
+def _finds_online(monkeypatch, gone=()):
+    """AliExpress photo addresses 'find-<seed>' answer with that made-up picture, unless gone."""
+    from src import photos
+    monkeypatch.setattr(photos, "download", lambda url, timeout=20: None if url in gone or not url.startswith("find-")
+                        else _picture(int(url.split("-")[1])))
+
+
+def test_a_find_already_in_the_store_or_seen_before_is_recognised(monkeypatch):
+    dedupe, pictures, products = _store(monkeypatch)
+    _finds_online(monkeypatch, gone={"find-61"})
+    sheet = _MemorySheet(rows=[_row("900", picture=50, title="'Seen before"),
+                               _row("901", status="DROPPED: rating too low", picture=60),
+                               _row("903", picture=61, title="Photo since removed")])
+    memory = dedupe.Memory("https://x", products, None)
+    memory.load_history(sheet, log=lambda m: None)
+    memory.load_store(sheet, log=lambda m: None)
+    assert sheet.index and memory.known_ids == {"900", "901", "903"}
+    assert [(h["Event"], h["Photos"]) for h in sheet.history()] == [                 # Review rows are now remembered
+        ("SUGGESTED", "find-50"), ("SUGGESTED", "find-60"), ("SUGGESTED", "find-61")]
+
+    verdict, match = memory.check([_loaded(_picture(7)), _loaded(pictures["p2"])])
+    assert verdict == "store" and match["name"] == "Batman Mug" and match["link"] == "https://x/p/2/"
+    assert memory.check([_loaded(pictures["chart"])]) == (None, None)    # a picture two products share settles nothing
+    assert memory.check([_loaded(_picture(2, logo=120))]) == (None, None)   # the same mug with another logo is a new design
+    verdict, match = memory.check([_loaded(_picture(50))])
+    assert verdict == "seen" and match == {"id": "900", "name": "Seen before", "url": "find-50"}
+    assert memory.check([_loaded(_picture(50))], own_id="900") == (None, None)       # a row doesn't match itself
+    assert memory.check([_loaded(_picture(60))]) == (None, None)        # dropped by the rules: may come back
+    assert memory.check([_loaded(_picture(61))])[0] == "seen"           # old photo gone, but the match is exact
+    assert memory.check([_loaded(_picture(61, logo=120))]) == (None, None)           # gone and only roughly alike: not enough
+    assert memory.check([_loaded(_picture(8))]) == (None, None)
+    memory.remember("902", "New one", [_loaded(_picture(8), "find-8")])
+    assert memory.check([_loaded(_picture(8))])[0] == "seen" and "902" in memory.known_ids
+
+    refreshing = dedupe.Memory("https://x", products, None)              # a refresh: waiting rows start out forgotten
+    refreshing.load_history(sheet, log=lambda m: None, recheck=lambda r: r["Status"] == "NEW")
+    assert refreshing.check([_loaded(_picture(50))]) == (None, None) and "900" in refreshing.known_ids
+
+
+def test_rejected_rows_leave_review_and_are_never_suggested_again(monkeypatch):
+    from src import dedupe
+    _finds_online(monkeypatch)
+    sheet = _MemorySheet(rows=[_row("1", reject="TRUE", picture=70, title="'Not for us"), _row("2")])
+    added = dedupe.note_review(sheet, log=lambda m: None)
+    assert [(e["Event"], e["Product ID"]) for e in added] == [("SUGGESTED", "1"), ("SUGGESTED", "2"), ("REJECTED", "1")]
+    assert added[0]["Photos"] == "find-70" and len(added[0]["Photo fingerprints"]) == 80 and added[2]["Title"] == "Not for us"
+    assert [r["Product ID"] for _, r in sheet.rows()] == ["2"]
+    assert "1 rejected products moved out of Review" in sheet.logs[0]
+    assert dedupe.note_review(sheet, log=lambda m: None) == []          # nothing new: nothing written
+    memory = dedupe.Memory()
+    memory.load_history(sheet, log=lambda m: None)
+    assert memory.known_ids == {"1", "2"}                               # the same listing never comes back
+    assert memory.check([_loaded(_picture(70))])[0] == "seen"           # nor the same item from another seller
+
+
+def test_take_rejected_removes_only_clear_rejections():
+    from src.sheet import COL, Sheet
+
+    def line(pid, approve, reject, status):
+        row = [""] * len(HEADERS)
+        row[COL["Approve"] - 1], row[COL["Reject"] - 1], row[COL["Status"] - 1], row[COL["Product ID"] - 1] = approve, reject, status, pid
+        return row
+
+    tab = _FakeTab([HEADERS, line("1", "FALSE", "TRUE", "NEW"), line("2", "TRUE", "TRUE", "NEW"),
+                    line("3", "FALSE", "FALSE", "NEW"), line("4", "FALSE", "TRUE", "UPLOADED (draft)"),
+                    line("5", "", "TRUE", "DROPPED: low fit score")])
+    tab.batch_update = lambda cells, value_input_option=None: tab.updates.append(cells)
+    s = Sheet.__new__(Sheet)
+    s.review, s.book = tab, _FakeBook()
+    assert [r["Product ID"] for r in s.take_rejected()] == ["1", "5"]
+    assert [d["deleteDimension"]["range"]["startIndex"] for d in s.book.requests] == [5, 1]      # rows 6 and 2, bottom first
+    assert "both ticked" in tab.updates[0][0]["values"][0][0] and tab.updates[0][0]["range"] == "C3"
+
+
+def test_similar_products_in_the_store_are_found_by_character_and_category(monkeypatch):
+    dedupe, pictures, products = _store(monkeypatch)
+    cats = [{"id": 9, "parent": 0, "name": "Collectibles", "slug": "collectibles", "count": 3},
+            {"id": 10, "parent": 9, "name": "Cups &amp; Mugs", "slug": "cups-mugs", "count": 3}]
+    tags = [{"id": 5, "name": "Spiderman", "slug": "spiderman", "count": 2}, {"id": 6, "name": "Batman", "slug": "batman", "count": 1}]
+    memory = dedupe.Memory("https://x/", products, Catalog(cats, tags, CFG))
+    memory.load_store(_MemorySheet(), log=lambda m: None)
+    alike, page = memory.alike(["Collectibles > Cups & Mugs"], "Spider-Man")
+    assert [p["id"] for p in alike] == [1, 3] and page == "https://x/?post_type=product&product_cat=cups-mugs&product_tag=spiderman"
+    assert memory.alike(["Collectibles > Cups & Mugs"], "Moon Knight") == ([], "")
+    count, page, pictured = memory.lookalikes(["Collectibles > Cups & Mugs"], "Spiderman", [_loaded(pictures["p3"])], most=1)
+    assert count == 2 and [p["id"] for p, _ in pictured] == [3]         # nearest main photo first
+
+
+def test_same_item_reply_is_checked(monkeypatch):
+    replies = iter([{"same_as": 2, "sure": True, "why": "Same mug."}, {"same_as": "0", "sure": True},
+                    {"same_as": 7, "sure": True}, {"same_as": 1, "sure": "yes"}])
+    monkeypatch.setattr(ai, "_ask_json", lambda *a, **k: next(replies))
+    find = [{"media": "image/jpeg", "data": "AAAA"}]
+    store = [("Mug A", _picture(1, 60)), ("Mug B", _picture(2, 60))]
+    assert ai.same_item("k", CFG, "New mug", find, store) == (1, True, "Same mug.")
+    assert ai.same_item("k", CFG, "New mug", find, store)[0] is None     # 0 = none of them
+    assert ai.same_item("k", CFG, "New mug", find, store)[0] is None     # a number that isn't on the list
+    assert ai.same_item("k", CFG, "New mug", find, store) == (0, False, "")   # "sure" must be a plain yes
+    assert ai.same_item("k", CFG, "New mug", [], store) == (None, False, "")  # nothing to compare: no AI call

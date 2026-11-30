@@ -11,7 +11,7 @@ from .aliexpress import (AliExpress, parse_freight, parse_product, parse_search,
                          pick_shipping, select_skus)
 from .auth import ensure_token
 from .catalog import Catalog, term_name
-from .dedupe import PER_FIND, Memory
+from .dedupe import PER_FIND, Memory, history_line
 from .pricing import margin, price_for
 from .sheet import DrySheet, Sheet
 from .util import dump_debug, env, load_config, shape, sheet_text, to_float
@@ -126,8 +126,7 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
     # photos alone, before any AI is paid for.
     loaded = ai.load_photos(to_check)
     main_photos = [photo for photo in loaded if photo["url"] in set(p["images"][:PER_FIND])]
-    prints = [fp for photo in main_photos for fp in photo["prints"]]
-    verdict, match, twin = memory.check(main_photos, own_id=pid)
+    verdict, match = memory.check(main_photos, own_id=pid)
     if verdict == "store":
         raise Skip("already in your store", f"same picture as {match['name'][:60]!r} {match['link']}")
     if verdict == "seen":
@@ -148,9 +147,7 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
     # Same item as one the store has, but photographed differently? The AI compares it with
     # the store's products that have the same character in the same category.
     similar = ""
-    if twin:
-        similar = f'=HYPERLINK("{twin["link"]}","Same picture as one of yours")'
-    elif vision["characters"] and vision["categories"]:
+    if vision["characters"] and vision["categories"]:
         count, page, pictured = memory.lookalikes(vision["categories"], vision["characters"][0],
                                                   [ph for ph in loaded if ph["url"] in clean] or loaded,
                                                   (cfg.get("duplicates") or {}).get("compare_with", 12))
@@ -172,10 +169,11 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
     data = {
         "v": 2, "product_id": pid, "shipping": ship["fee"], "ship_method": ship["method"], "ship_days": ship["days"],
         "suggested_price": price, "cost_snapshot": cheapest["price"], "categories": vision["categories"],
-        "gallery": gallery, "variant_images": clean_variants, "alts": alts, "seo": seo, "prints": prints,
+        "gallery": gallery, "variant_images": clean_variants, "alts": alts, "seo": seo,
+        "photos": [[photo["url"], " ".join(photo["prints"])] for photo in main_photos],
     }
     seen_listings.update(fingerprints)
-    memory.remember(pid, seo["title"], prints)
+    memory.remember(pid, seo["title"], main_photos)
     review = cfg["review"]
     auto = review["auto_approve"] and (whitelisted or not review["auto_approve_whitelist_only"])
     link = f"https://www.aliexpress.com/item/{pid}.html"
@@ -284,8 +282,8 @@ def run(cfg, sheet):
             print(f"  error: {e}")
 
     sheet.add_rows(rows)
-    sheet.add_history([{"Event": "SUGGESTED", "Product ID": r["Product ID"].lstrip("'"), "Title": r["Title"].lstrip("'"),
-                        "Photo fingerprints": " ".join(json.loads(r["Data"])["prints"])} for r in rows])
+    sheet.add_history([history_line("SUGGESTED", r["Product ID"].lstrip("'"), r["Title"], json.loads(r["Data"])["photos"])
+                       for r in rows])
     skipped = ", ".join(f"{k}: {v}" for k, v in reasons.most_common()) or "none"
     checks = sum(u["calls"] for u in ai.USAGE.values())
     usage = "; ".join(f"{m}: {u['input']} in, {u['output']} out" for m, u in ai.USAGE.items())

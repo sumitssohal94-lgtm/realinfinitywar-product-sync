@@ -17,6 +17,16 @@ _HEADERS = {"User-Agent": "Mozilla/5.0 (realinfinitywar-product-sync)"}
 _EXT = re.compile(r"\.(jpe?g|png|webp)$", re.I)
 
 
+def _not_square(w, h):
+    """Even 1% off square matters: the store's small copy of such a photo is its centre square."""
+    return min(w, h) > 0 and abs(w - h) >= max(2, 0.01 * max(w, h))
+
+
+def _pixels(img):
+    """The image's pixels as a list (Pillow renamed the call; work with old and new versions)."""
+    return list((getattr(img, "get_flattened_data", None) or img.getdata)())
+
+
 def _focus(img):
     """The part of the photo where the product is, as a crop box, or None to keep it all.
 
@@ -28,7 +38,7 @@ def _focus(img):
     grid = 128
     small = img.resize((grid, grid), Image.BOX)
     diff = ImageChops.difference(small, Image.new("RGB", small.size, small.getpixel((0, 0)))).convert("L")
-    px = list(diff.point(lambda p: 1 if p > 40 else 0).getdata())
+    px = _pixels(diff.point(lambda p: 1 if p > 40 else 0))
     cols = [sum(px[y * grid + x] for y in range(grid)) for x in range(grid)]
     rows = [sum(px[y * grid:(y + 1) * grid]) for y in range(grid)]
     total = sum(cols)
@@ -53,7 +63,7 @@ def _focus(img):
 
 def _hash(img, keep):
     """Fingerprint from the keep x keep broadest light-and-dark patterns of the image."""
-    px = list(img.convert("L").resize((_N, _N), Image.LANCZOS).getdata())
+    px = _pixels(img.convert("L").resize((_N, _N), Image.LANCZOS))
     rows = [px[r * _N:(r + 1) * _N] for r in range(_N)]
     half = [[sum(v * c for v, c in zip(row, cos)) for cos in _COS[:keep]] for row in rows]
     coef = [sum(half[y][u] * _COS[v][y] for y in range(_N)) for v in range(keep) for u in range(keep)]
@@ -82,7 +92,7 @@ def fingerprints(img):
     img = img.convert("RGB")
     out = [_print(img)]
     w, h = img.size
-    if min(w, h) > 0 and abs(w - h) / max(w, h) > 0.08:
+    if _not_square(w, h):
         side = min(w, h)
         left, top = (w - side) // 2, (h - side) // 2
         square = _print(img.crop((left, top, left + side, top + side)))
@@ -169,12 +179,12 @@ def tiny(img):
     """Small copies of a photo for comparing two photos point by point: the photo itself and,
     when it isn't square, its centre square (what a store thumbnail may be)."""
     img = img.convert("RGB")
-    out = [list(img.resize((_GRID, _GRID), Image.BOX).getdata())]
+    out = [_pixels(img.resize((_GRID, _GRID), Image.BOX))]
     w, h = img.size
-    if min(w, h) > 0 and abs(w - h) / max(w, h) > 0.08:
+    if _not_square(w, h):
         side = min(w, h)
         left, top = (w - side) // 2, (h - side) // 2
-        out.append(list(img.crop((left, top, left + side, top + side)).resize((_GRID, _GRID), Image.BOX).getdata()))
+        out.append(_pixels(img.crop((left, top, left + side, top + side)).resize((_GRID, _GRID), Image.BOX)))
     return out
 
 

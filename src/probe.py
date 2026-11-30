@@ -106,10 +106,9 @@ def photos_report():
     rows, done = update_store_index(products, sheet.store_index())
     if done:
         sheet.save_store_index(rows)
-    index = index_from_rows(rows)
-    shared = sum(1 for _, _, ref in index.entries if ref["shared"])
-    print(f"INDEX: {len(rows)} of {len(products)} products, {done} fingerprinted now, {len(index)} fingerprints, "
-          f"{shared} of shared pictures, {time.time() - started:.0f}s")
+    index, left_out = index_from_rows(rows)
+    print(f"INDEX: {len(rows)} of {len(products)} products, {done} fingerprinted now, {len(index)} fingerprints in use, "
+          f"{left_out} pictures left out as shared, {time.time() - started:.0f}s")
 
     def spread(values):
         values = sorted(values)
@@ -157,9 +156,8 @@ def photos_report():
     print(f"STORE: {len(found)} pairs of pictures from different products pass the shortlist "
           f"({sum(1 for v in found if v[0] <= 6)} at 0-6 bits, {sum(1 for v in found if 6 < v[0] <= 20)} at 7-20, "
           f"{sum(1 for v in found if v[0] > 20)} at 21-{SHORTLIST[0]})")
-    step = max(1, len(found) // 110)
     judged = []
-    for d, d2, ref, ref2 in found[::step]:
+    for d, d2, ref, ref2 in found[:160]:
         a, b = picture(ref), picture(ref2)
         if a is None or b is None:
             continue
@@ -173,21 +171,17 @@ def photos_report():
               f"judged the same picture: {sum(1 for j in group if j[2][0] <= SAME_PICTURE[0] and j[2][1] <= SAME_PICTURE[1])}")
 
     # 3. The products waiting in the sheet: is any of them already in the store?
+    from . import ai
+    from .dedupe import Memory
+    memory = Memory(env("WC_URL"), products, None)
+    memory.store = index
     for n, r in sheet.rows():
         try:
             gallery = json.loads(r["Data"]).get("gallery") or []
         except ValueError:
             continue
-        best = None
-        for url in gallery[:4]:
-            img = photos.download(url)
-            if img is None:
-                continue
-            for d, d2, ref in index.near(photos.fingerprints(img), SHORTLIST, top=2):
-                theirs = picture(ref)
-                look = photos.closest_look(photos.tiny(img), photos.tiny(theirs)) if theirs is not None else (999, 999)
-                if best is None or look < best[2]:
-                    best = (d, d2, look, ref)
-        print(f"SHEET ROW {n} {r['Title'][:42]!r}: " + (
-            f"fingerprint {best[0]}/{best[1]}, closer look {best[2][0]:.1f}/{best[2][1]:.1f}, shared={best[3]['shared']}: "
-            f"{best[3]['name'][:50]!r} {best[3]['link']}" if best else "no store picture comes close"))
+        loaded = ai.load_photos(gallery[:4])
+        verdict, match = memory.check(loaded)
+        near = [(d, d2, ref["name"][:40]) for photo in loaded for d, d2, ref in index.near(photo["prints"], SHORTLIST, top=1)]
+        print(f"SHEET ROW {n} {r['Title'][:42]!r}: " + (f"ALREADY IN STORE: {match['name'][:50]!r} {match['link']}" if verdict == "store"
+                                                        else f"new (pictures that came close: {near or 'none'})"))

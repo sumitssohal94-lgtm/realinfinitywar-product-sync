@@ -17,7 +17,7 @@ COL = {h: i + 1 for i, h in enumerate(HEADERS)}
 WIDTHS = {"Image": 110, "Title": 260, "AI note": 220, "SEO title": 260, "Meta description": 340, "Keyword": 160,
           "Category": 240, "Tags": 220, "Similar in store": 150}
 # Everything the finder has ever suggested, and what you rejected. Its memory.
-HISTORY = ["When (UTC)", "Event", "Product ID", "Title", "AliExpress", "Photo fingerprints"]
+HISTORY = ["When (UTC)", "Event", "Product ID", "Title", "AliExpress", "Photo fingerprints", "Photos"]
 # Fingerprints of the photos of the products already in the store (hidden tab).
 INDEX = ["Product", "Name", "Link", "Photos", "Fingerprints"]
 
@@ -229,9 +229,10 @@ class Sheet:
             return
         stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
         self._append(self.historytab, [[
-            stamp, e["Event"], "'" + str(e["Product ID"]), sheet_text(e.get("Title", "")),
+            stamp, e["Event"], str(e["Product ID"]), str(e.get("Title", "")),
             f"https://www.aliexpress.com/item/{e['Product ID']}.html", e.get("Photo fingerprints", ""),
-        ] for e in events])
+            e.get("Photos", ""),
+        ] for e in events], how="RAW")
 
     def store_index(self):
         """{store product ID: {"key": which photos were fingerprinted, "prints": "... | ..."}}"""

@@ -16,15 +16,17 @@ from urllib.parse import urlencode
 from . import photos
 from .catalog import tag_key, term_name
 
-FORMAT = "2"             # how fingerprints are stored; raise it to have every store photo fingerprinted again
+FORMAT = "3"             # how fingerprints are stored; raise it to have every store photo fingerprinted again
 PER_PRODUCT = 3          # photos fingerprinted per store product
 PER_FIND = 4             # photos compared per AliExpress find
 # The most fingerprint bits that may differ: (whole photo, of 256; product only, of 64).
 SHORTLIST = (40, 16)     # close enough to take a closer look at the two pictures themselves
-SEEN = (8, 4)            # another seller re-using the very same picture file
 TWIN = (6, 3)            # two store products showing the same picture
+EXACT = (4, 2)           # as good as identical, for when the other picture can no longer be fetched
 # The closer look (photos.difference): the most the worst block and the average may differ.
-SAME_PICTURE = (16.0, 6.0)
+# Measured on this store: one picture at two sizes stays under about 12; the same garment or
+# mug with a different print starts at about 50.
+SAME_PICTURE = (26.0, 10.0)
 
 
 def photos_key(product):
@@ -65,25 +67,33 @@ def update_store_index(products, saved, log=print, workers=8):
 
 
 def index_from_rows(rows):
-    """Photo index of the store, one entry per photo. A picture that several products show (a size
-    chart, a packaging shot, two listings of one item) is marked shared: it can't say which product
-    a find is, so a match on it is shown to the reviewer instead of being skipped."""
+    """Photo index of the store, one entry per photo.
+
+    Left out: pictures that several products show. In this store the second and third photos
+    of many products are the same size chart or fabric close-up; such a picture says nothing
+    about which product a find is. A main photo still counts when two products share it
+    (a kids' and an adults' listing of one item), but not when three or more do.
+    Returns (index, how many pictures were left out)."""
     entries = []
     for pid, name, link, _, prints in rows:
         for n, photo in enumerate(prints.split("|")):
             marks = photo.split()
             if marks:
-                entries.append((marks, {"id": pid, "name": name, "link": link, "photo": n, "shared": False}))
-    firsts = [(int(marks[0][:64], 16), int(marks[0][64:], 16), ref) for marks, ref in entries]
-    for i, (whole, product, ref) in enumerate(firsts):
-        for other_whole, other_product, other in firsts[i + 1:]:
+                entries.append((marks, {"id": pid, "name": name, "link": link, "photo": n}, set()))
+    firsts = [(int(marks[0][:64], 16), int(marks[0][64:], 16), ref, others) for marks, ref, others in entries]
+    for i, (whole, product, ref, others) in enumerate(firsts):
+        for other_whole, other_product, other, theirs in firsts[i + 1:]:
             if other["id"] != ref["id"] and (whole ^ other_whole).bit_count() <= TWIN[0] \
                     and (product ^ other_product).bit_count() <= TWIN[1]:
-                ref["shared"] = other["shared"] = True
-    index = photos.PhotoIndex()
-    for marks, ref in entries:
-        index.add(marks, ref)
-    return index
+                others.add(other["id"])
+                theirs.add(ref["id"])
+    index, left_out = photos.PhotoIndex(), 0
+    for marks, ref, others in entries:
+        if len(others) >= (2 if ref["photo"] == 0 else 1):
+            left_out += 1
+        else:
+            index.add(marks, ref)
+    return index, left_out
 
 
 class Memory:
@@ -104,10 +114,9 @@ class Memory:
         rows, done = update_store_index(self.products, sheet.store_index(), log)
         if done:
             sheet.save_store_index(rows)
-        self.store = index_from_rows(rows)
-        shared = sum(1 for _, _, ref in self.store.entries if ref["shared"])
-        log(f"Store photos: {len(rows)} products indexed ({done} fingerprinted now), "
-            f"{len(self.store)} fingerprints, {shared} of them of pictures that several products share")
+        self.store, left_out = index_from_rows(rows)
+        log(f"Store photos: {len(rows)} products indexed ({done} fingerprinted now), {len(self.store)} fingerprints in use, "
+            f"{left_out} pictures left out because several products share them")
 
     def load_history(self, sheet, log=print, recheck=None):
         """Bring History up to date with Review (see note_review), then read it.
@@ -128,44 +137,58 @@ class Memory:
             self.known_ids.add(pid)
             # A find the rules dropped may come back from a better seller; one you saw or rejected may not.
             if h["Event"] == "SUGGESTED" and pid not in dropped:
-                self.seen.add(h.get("Photo fingerprints", "").split(), {"id": pid, "name": h.get("Title", "")})
+                urls = h.get("Photos", "").split()
+                for n, marks in enumerate(h.get("Photo fingerprints", "").split("|")):
+                    self.seen.add(marks.split(), {"id": pid, "name": h.get("Title", "").lstrip("'"),
+                                                  "url": urls[n] if n < len(urls) else ""})
         self.known_ids |= {r["Product ID"].lstrip("'") for _, r in review if r["Product ID"]}
         log(f"History: {len(self.known_ids)} products suggested so far, {len(self.seen)} photo fingerprints remembered")
 
     # --- checks ----------------------------------------------------------
-    def _store_tiny(self, ref):
-        """Small copy of one store photo, fetched when a find's photo comes close to it."""
-        key = (ref["id"], ref["photo"])
+    def _picture(self, key, src, store):
+        """Small copy of a picture a find's photo comes close to, fetched once."""
         if key not in self._tiny:
-            images = (self.by_id.get(ref["id"]) or {}).get("images") or []
-            img = photos.store_photo(images[ref["photo"]]["src"]) if ref["photo"] < len(images) else None
+            img = (photos.store_photo(src) if store else photos.download(src)) if src else None
             self._tiny[key] = photos.tiny(img) if img is not None else None
         return self._tiny[key]
+
+    @staticmethod
+    def _same_picture(mine, theirs):
+        worst, average = photos.closest_look(mine, theirs)
+        return worst <= SAME_PICTURE[0] and average <= SAME_PICTURE[1]
 
     def check(self, loaded, own_id=None):
         """Is this find already known? loaded: its first photos, each {"prints", "tiny"}.
 
-        Returns (verdict, match, possible):
-        - ("store", store product, None): one of its photos is the same picture as that product's;
-        - ("seen", earlier find, None): another seller's listing of something suggested or rejected before;
-        - (None, None, store product or None): new; 'possible' is a store product whose shared
-          picture it matches, which can't settle it either way."""
-        possible = None
+        Fingerprints pick out the pictures that come close; then the two pictures themselves are
+        compared, so the same mug with another logo is not mistaken for the same picture.
+        Returns (verdict, match):
+        - ("store", store product): one of its photos is the same picture as that product's;
+        - ("seen", earlier find): another seller's listing of something suggested or rejected before;
+        - (None, None): new."""
         for photo in loaded:
             for _, _, ref in self.store.near(photo["prints"], SHORTLIST, top=3):
-                theirs = self._store_tiny(ref)
-                if not theirs:
-                    continue
-                worst, average = photos.closest_look(photo["tiny"], theirs)
-                if worst <= SAME_PICTURE[0] and average <= SAME_PICTURE[1]:
-                    if not ref["shared"]:
-                        return "store", ref, None
-                    possible = possible or ref
-        prints = [p for photo in loaded for p in photo["prints"]]
-        hit = self.seen.near(prints, SEEN, top=1, skip=lambda ref: ref["id"] == own_id)
-        if hit:
-            return "seen", hit[0][2], None
-        return None, None, possible
+                images = (self.by_id.get(ref["id"]) or {}).get("images") or []
+                src = images[ref["photo"]]["src"] if ref["photo"] < len(images) else ""
+                theirs = self._picture(("store", ref["id"], ref["photo"]), src, True)
+                if theirs and self._same_picture(photo["tiny"], theirs):
+                    return "store", ref
+        for photo in loaded:
+            for whole, product, ref in self.seen.near(photo["prints"], SHORTLIST, top=3, skip=lambda r: r["id"] == own_id):
+                theirs = self._picture(("find", ref["url"]), ref["url"], False)
+                if theirs:
+                    if self._same_picture(photo["tiny"], theirs):
+                        return "seen", ref
+                elif whole <= EXACT[0] and product <= EXACT[1]:      # the old picture is gone: trust only a near-exact match
+                    return "seen", ref
+        return None, None
+
+    def remember(self, pid, title, loaded):
+        """Within one run: don't list the same item again from the next seller."""
+        self.known_ids.add(pid)
+        for photo in loaded:
+            self.seen.add(photo["prints"], {"id": pid, "name": title, "url": photo["url"]})
+            self._tiny[("find", photo["url"])] = photo["tiny"]
 
     def lookalikes(self, category_paths, character, loaded, most=12):
         """Store products that could be this find under other photos: same character, same
@@ -189,11 +212,6 @@ class Memory:
                 pictured.append((product, picture))
         return len(alike), page, pictured
 
-    def remember(self, pid, title, prints):
-        """Within one run: don't list the same item again from the next seller."""
-        self.known_ids.add(pid)
-        self.seen.add(prints, {"id": pid, "name": title})
-
     # --- what the store already has that is like this ---------------------
     def alike(self, category_paths, character):
         """Store products with this character in one of these categories, and a link to see them."""
@@ -214,8 +232,8 @@ class Memory:
 def note_review(sheet, log=print):
     """Keep History in step with Review. Returns the lines it added.
 
-    - Every product in Review gets a SUGGESTED line with its photo fingerprints, if it has
-      none yet. From then on the product is remembered even if its row is deleted.
+    - Every product in Review gets a SUGGESTED line with its photos and their fingerprints, if
+      it has none yet. From then on the product is remembered even if its row is deleted.
     - Rows ticked Reject leave Review and get a REJECTED line."""
     suggested = {h["Product ID"].lstrip("'") for h in sheet.history() if h["Event"] == "SUGGESTED"}
     missing = []
@@ -227,11 +245,8 @@ def note_review(sheet, log=print):
             data = json.loads(r["Data"])
         except ValueError:
             data = {}
-        prints = data.get("prints") or prints_of(data.get("gallery") or [])
-        missing.append({"Event": "SUGGESTED", "Product ID": pid, "Title": r["Title"].lstrip("'"),
-                        "Photo fingerprints": " ".join(prints)})
-    rejected = [{"Event": "REJECTED", "Product ID": r["Product ID"].lstrip("'"), "Title": r["Title"].lstrip("'")}
-                for r in sheet.take_rejected()]
+        missing.append(history_line("SUGGESTED", pid, r["Title"], data.get("photos") or photos_of(data.get("gallery") or [])))
+    rejected = [history_line("REJECTED", r["Product ID"].lstrip("'"), r["Title"]) for r in sheet.take_rejected()]
     if missing or rejected:
         sheet.add_history(missing + rejected)
     if missing:
@@ -241,11 +256,18 @@ def note_review(sheet, log=print):
     return missing + rejected
 
 
-def prints_of(urls):
-    """Fingerprints of the first photos at these addresses."""
+def history_line(event, pid, title, pictures=()):
+    """pictures: [[photo address, its fingerprints], ...]"""
+    return {"Event": event, "Product ID": pid, "Title": str(title).lstrip("'"),
+            "Photo fingerprints": "|".join(marks for _, marks in pictures),
+            "Photos": " ".join(url for url, _ in pictures)}
+
+
+def photos_of(urls):
+    """[[address, fingerprints], ...] for the first photos at these addresses."""
     out = []
     for url in urls[:PER_FIND]:
         img = photos.download(url)
         if img is not None:
-            out += photos.fingerprints(img)
+            out.append([url, " ".join(photos.fingerprints(img))])
     return out
