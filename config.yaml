@@ -84,7 +84,8 @@ seo:
 categories:
   # The AI files each product under your store's own categories, by full
   # path (for example "Men > Topwear > Tshirts"). An item for anyone goes
-  # in both its Men and its Women category, as the store already does.
+  # in both its Men and its Women category, as the store already does:
+  # one category per top-level branch (Men, Women, Kids, Collectibles).
   max_per_product: 3
   never_use: [Exclusive, Fresh Arrivals, I Love You 3000]   # the AI never picks these
   always_add: []             # put every uploaded product here too, e.g. [Fresh Arrivals]
@@ -96,7 +97,9 @@ tags:
   # Tags your store already has are reused in the store's own spelling.
   max: 10
   always: []                 # tags added to every product
-  never: []                  # tags that must never be used
+  # Never used as tags. Product type is the category's job, so a tag for
+  # it would only create a second page competing with the category page.
+  never: [Collectible, T-Shirt, Hoodie, Keychain, Poster, Wall Art, Action Figure, Mask, Black]
 
 ai:
   # Paid from the Claude API credit that comes with the Max plan.

@@ -247,7 +247,7 @@ def refresh(cfg, sheet, ae, catalog, api_key):
         except Skip as s:
             reasons[str(s)] += 1
             print(f"  no longer passes: {s} ({s.detail})" if s.detail else f"  no longer passes: {s}")
-            sheet.set(n, {"Status": f"DROPPED: {s}" + (f" ({s.detail})" if s.detail else "")})
+            sheet.set(n, {"Status": f"DROPPED: {s}" + (f" ({s.detail[:110]})" if s.detail else "")})
             continue
         except Exception as e:
             reasons["error"] += 1

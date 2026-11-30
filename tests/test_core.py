@@ -4,7 +4,7 @@ import json
 
 from src import ai
 from src.aliexpress import AliExpress, parse_freight, parse_product, parse_search, pick_shipping, select_skus
-from src.catalog import Catalog, canonical_tags, match_categories, split_tags
+from src.catalog import Catalog, canonical_tags, match_categories, one_per_branch, split_tags
 from src.pricing import price_for, scaled
 from src.scout import run_settings
 from src.sheet import DrySheet, HEADERS
@@ -54,6 +54,9 @@ def test_categories_are_identified_by_full_path():
         ["Men > Topwear > Tshirts", "Women > Topwear > Tshirts"]            # bare "Tshirts" fits two places: ignored
     assert match_categories(["Keychain"], cat.paths) == ["Collectibles > Keychain"]   # bare name with one home
     assert match_categories(["Collectibles > Cups &amp; Mugs"], cat.paths) == ["Collectibles > Cups & Mugs"]
+    assert one_per_branch(["Collectibles > Keychain", "Collectibles > Cups & Mugs", "Men > Topwear > Tshirts",
+                           "Women > Topwear > Tshirts"]) == \
+        ["Collectibles > Keychain", "Men > Topwear > Tshirts", "Women > Topwear > Tshirts"]
 
 
 def test_tags_reuse_the_stores_spelling():
@@ -67,7 +70,7 @@ def test_tags_reuse_the_stores_spelling():
     assert canonical_tags(["a", "b", "c"], [], limit=2) == ["A", "B"]
     assert canonical_tags(["Villain", "Halloween"], [], never=["villain"]) == ["Halloween"]
     assert cat.tags_in_use == ["MARVEL", "DC", "Avengers", "Spiderman", "Iron Man", "Glow in the Dark", "X-MEN",
-                               "Antman", "Agents Of S.H.I.E.L.D.", "Black"]   # no unused or garbled tags
+                               "Antman", "Agents Of S.H.I.E.L.D."]   # no unused, garbled or 'never' tags (Black)
     assert split_tags("MARVEL, Spiderman;Glow in the Dark\nX-MEN") == ["MARVEL", "Spiderman", "Glow in the Dark", "X-MEN"]
 
 
@@ -205,15 +208,15 @@ def test_ai_output_is_cleaned_and_limited():
     sent = {1: "u1", 2: "u2", 3: "u3"}
     vision = ai.normalize_vision({
         "fit_score": "8", "fit_reason": "Fits.", "brand_risk": "High",
-        "categories": ["Men > Topwear > Tshirts", "women > topwear > tshirts", "Not A Category"],
-        "universe": "Marvel", "teams": ["The Avengers"], "characters": ["Spider-Man", "Iron Man"],
-        "extra_tags": ["glow in the dark", "none"],
+        "categories": ["Men > Topwear > Tshirts", "Men > Topwear", "women > topwear > tshirts", "Not A Category"],
+        "universes": ["Marvel", "DC Comics"], "teams": ["The Avengers"], "characters": ["Spider-Man", "Iron Man"],
+        "extra_tags": ["glow in the dark", "Collectible", "none"],
         "product_type": "pullover hoodie", "visible_facts": ["black", "yellow logo"],
         "images": [{"n": 1, "verdict": "clean", "shows": "front view"}, {"n": 2, "verdict": "watermark"},
                    {"n": "3", "verdict": "CLEAN", "shows": "back view"}]}, sent, Catalog(CATS, TAGS, CFG), CFG)
     assert vision["clean_images"] == ["u1", "u3"] and vision["fit_score"] == 8.0
     assert vision["categories"] == ["Men > Topwear > Tshirts", "Women > Topwear > Tshirts"]
-    assert vision["tags"] == ["MARVEL", "Avengers", "Spiderman", "Iron Man", "Glow in the Dark"]
+    assert vision["tags"] == ["MARVEL", "DC", "Avengers", "Spiderman", "Iron Man", "Glow in the Dark"]
     assert vision["brand_risk"] == "high" and vision["shows"] == {"u1": "front view", "u3": "back view"}
 
     copy = ai.normalize_copy({

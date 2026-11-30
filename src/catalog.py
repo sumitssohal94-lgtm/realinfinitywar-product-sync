@@ -70,6 +70,18 @@ def match_categories(names, paths, limit=3):
     return out[:limit]
 
 
+def one_per_branch(paths):
+    """Keep the first category picked in each top-level branch (Men, Women, Kids, Collectibles).
+    A t-shirt for anyone lands in Men and in Women, not in two corners of Men."""
+    out, seen = [], set()
+    for p in paths:
+        top = p.split(SEP)[0]
+        if top not in seen:
+            seen.add(top)
+            out.append(p)
+    return out
+
+
 def split_categories(text):
     """Category cell from the sheet: one path per line (| or ; also work)."""
     return [p.strip() for p in re.split(r"[\n|;]+", str(text or "")) if p.strip()]
@@ -125,5 +137,6 @@ class Catalog:
         self.paths = category_paths(categories, rules.get("never_use") or [])   # what the AI may choose from
         self.all_paths = category_paths(categories)                              # what you may type in the sheet
         named = [(term_name(t), t.get("count") or 0) for t in tags]
+        never = {tag_key(n) for n in (cfg.get("tags") or {}).get("never") or []}
         self.tags = [n for n, _ in named if n]
-        self.tags_in_use = [n for n, count in named if count > 0 and _SANE.match(n)]
+        self.tags_in_use = [n for n, count in named if count > 0 and _SANE.match(n) and tag_key(n) not in never]
