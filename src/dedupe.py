@@ -168,13 +168,9 @@ class Memory:
         - ("store", store product): one of its photos is the same picture as that product's;
         - ("seen", earlier find): another seller's listing of something suggested or rejected before;
         - (None, None): new."""
-        for photo in loaded:
-            for _, _, ref in self.store.near(photo["prints"], SHORTLIST, top=3):
-                images = (self.by_id.get(ref["id"]) or {}).get("images") or []
-                src = images[ref["photo"]]["src"] if ref["photo"] < len(images) else ""
-                theirs = self._picture(("store", ref["id"], ref["photo"]), src, True)
-                if theirs and self._same_picture(photo["tiny"], theirs):
-                    return "store", ref
+        match = self.in_store(loaded)
+        if match:
+            return "store", match
         for photo in loaded:
             for whole, product, ref in self.seen.near(photo["prints"], SHORTLIST, top=3, skip=lambda r: r["id"] == own_id):
                 theirs = self._picture(("find", ref["url"]), ref["url"], False)
@@ -184,6 +180,23 @@ class Memory:
                 elif whole <= EXACT[0] and product <= EXACT[1]:      # the old picture is gone: trust only a near-exact match
                     return "seen", ref
         return None, None
+
+    def in_store(self, loaded):
+        """The store product that shows the same picture as one of these photos, or None."""
+        for photo in loaded:
+            for _, _, ref in self.store.near(photo["prints"], SHORTLIST, top=3):
+                images = (self.by_id.get(ref["id"]) or {}).get("images") or []
+                src = images[ref["photo"]]["src"] if ref["photo"] < len(images) else ""
+                theirs = self._picture(("store", ref["id"], ref["photo"]), src, True)
+                if theirs and self._same_picture(photo["tiny"], theirs):
+                    return ref
+        return None
+
+    def add_to_store(self, product_id, name, link, loaded):
+        """A product this run just uploaded: from now on its pictures count as the store's."""
+        for n, photo in enumerate(loaded):
+            self.store.add(photo["prints"], {"id": str(product_id), "name": name, "link": link, "photo": n})
+            self._tiny[("store", str(product_id), n)] = photo["tiny"]
 
     def remember(self, pid, title, loaded):
         """Within one run: don't list the same item again from the next seller."""

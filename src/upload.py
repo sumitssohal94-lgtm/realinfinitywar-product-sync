@@ -4,11 +4,12 @@ import re
 
 import requests
 
+from . import ai
 from .aliexpress import AliExpress, parse_product, select_skus
 from .auth import ensure_token
 from .catalog import (Catalog, canonical_tags, match_categories, split_categories,
                       split_tags, tag_key)
-from .dedupe import note_review
+from .dedupe import PER_FIND, Memory, note_review
 from .pricing import price_for, scaled
 from .sheet import Sheet
 from .util import env, load_config, to_float
@@ -163,7 +164,7 @@ def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(),
     return payload, variations, images
 
 
-def upload_row(cfg, ae, woo, catalog, row):
+def upload_row(cfg, ae, woo, catalog, row, memory=None):
     data = json.loads(row["Data"])
     store = cfg["store"]
     p = parse_product(ae.product_get(data["product_id"], store["ship_to_country"], store["currency"], store["language"]))
@@ -179,6 +180,13 @@ def upload_row(cfg, ae, woo, catalog, row):
     existing = woo.find_by_sku(f"AE-{data['product_id']}")
     if existing:
         return {"Status": "ALREADY IN STORE", "Store link": woo.admin_link(existing["id"])}
+    # Last check before anything is created: does the store already show one of these pictures?
+    # (It may have been approved before that was known, or the store may have changed since.)
+    loaded = ai.load_photos((data["gallery"] + data["variant_images"])[:PER_FIND]) if memory else []
+    twin = memory.in_store(loaded) if memory else None
+    if twin:
+        return {"Status": f"ALREADY IN STORE: same picture as {twin['name'][:90]!r}. Nothing was uploaded.",
+                "Similar in store": f'=HYPERLINK("{twin["link"]}","Already in your store")'}
 
     seo = apply_edits(data["seo"], row)
     first_image = (data["gallery"] + data["variant_images"])[0]
@@ -201,6 +209,8 @@ def upload_row(cfg, ae, woo, catalog, row):
         except Exception:
             woo.delete_product(product["id"])  # don't leave a half-made product behind
             raise
+    if memory:
+        memory.add_to_store(product["id"], seo["title"], product.get("permalink", ""), loaded)
     status = "UPLOADED (draft)" if cfg["upload"]["status"] == "draft" else "UPLOADED (live)"
     return {"Status": status, "Store link": f'=HYPERLINK("{woo.admin_link(product["id"])}","Edit")'}
 
@@ -219,11 +229,13 @@ def main():
     ae = AliExpress(env("AE_APP_KEY"), env("AE_APP_SECRET"), ensure_token())
     woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
     catalog = Catalog(woo.categories(), woo.tags(), cfg)
+    memory = Memory(env("WC_URL"), woo.all_products(), catalog)
+    memory.load_store(sheet)
     done = failed = 0
     for n, row in todo:
         sheet.set(n, {"Status": "UPLOADING"})
         try:
-            result = upload_row(cfg, ae, woo, catalog, row)
+            result = upload_row(cfg, ae, woo, catalog, row, memory)
             done += result["Status"].startswith("UPLOADED")
         except Exception as e:
             failed += 1

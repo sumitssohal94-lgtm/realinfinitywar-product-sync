@@ -693,3 +693,58 @@ def test_evaluate_lists_a_new_find_and_stops_at_duplicates(monkeypatch):
     with pytest.raises(scout.Skip, match="already in your store") as stopped:
         evaluate(memory())
     assert "Spiderman Tee" in stopped.value.detail and stopped.value.link == "https://x/p/1/"
+
+
+def test_upload_refuses_a_product_whose_picture_is_already_in_the_store(monkeypatch):
+    from src import dedupe, photos, upload
+    find = {"https://ae01.alicdn.com/kf/Sabc1.jpg": _picture(1)}
+    monkeypatch.setattr(ai, "load_photos", lambda urls, max_side=1000: [
+        dict(_loaded(find[u], u), media="image/jpeg", data="AAAA") for u in urls if u in find])
+    in_store = {"main": _smaller(_picture(1))}
+    monkeypatch.setattr(photos, "store_photo", lambda src: in_store.get(src))
+    monkeypatch.setattr(upload, "image_ok", lambda url: False)
+    products = [{"id": 1, "name": "Hero Tee (old listing)", "permalink": "https://x/p/1/", "images": [{"src": "main"}],
+                 "categories": [], "tags": []}]
+
+    class FakeWoo:
+        created = []
+
+        def find_by_sku(self, sku):
+            return None
+
+        def tag_ids(self, names):
+            return []
+
+        def seo_plugin(self):
+            return "rankmath"
+
+        def create_product(self, payload):
+            self.created.append(payload["name"])
+            return {"id": 77, "permalink": "https://x/p/77/", "images": []}
+
+        def create_variations(self, product_id, variations):
+            pass
+
+        def admin_link(self, product_id):
+            return f"https://x/edit/{product_id}"
+
+    def memory():
+        m = dedupe.Memory("https://x", products, None)
+        m.load_store(_MemorySheet(), log=lambda text: None)
+        return m
+
+    catalog = Catalog(CATS, TAGS, CFG)
+    data = dict(_data(), v=2, cost_snapshot=5.0, seo=SEO, categories=[])
+    row = {h: "" for h in HEADERS}
+    row.update({"Price": "17.99", "Data": json.dumps(data)})
+    woo = FakeWoo()
+    result = upload.upload_row(CFG, _FakeAliExpress(), woo, catalog, row, memory())
+    assert result["Status"].startswith("ALREADY IN STORE: same picture as 'Hero Tee (old listing)'") and woo.created == []
+    assert result["Similar in store"] == '=HYPERLINK("https://x/p/1/","Already in your store")'
+
+    in_store["main"] = _picture(9)                                       # the store has something else: it uploads
+    mem = memory()
+    result = upload.upload_row(CFG, _FakeAliExpress(), woo, catalog, row, mem)
+    assert result["Status"] == "UPLOADED (draft)" and woo.created == [SEO["title"]]
+    again = upload.upload_row(CFG, _FakeAliExpress(), woo, catalog, row, mem)       # the same item, approved twice in one run
+    assert again["Status"].startswith("ALREADY IN STORE: same picture as") and woo.created == [SEO["title"]]
