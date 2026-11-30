@@ -185,3 +185,23 @@ def photos_report():
         near = [(d, d2, ref["name"][:40]) for photo in loaded for d, d2, ref in index.near(photo["prints"], SHORTLIST, top=1)]
         print(f"SHEET ROW {n} {r['Title'][:42]!r}: " + (f"ALREADY IN STORE: {match['name'][:50]!r} {match['link']}" if verdict == "store"
                                                         else f"new (pictures that came close: {near or 'none'})"))
+
+
+def sheet_report():
+    """Print what the review sheet holds right now: the Review rows, History and the store index."""
+    from .sheet import HEADERS, Sheet
+    sheet = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
+    header = sheet.review.row_values(1)
+    print(f"REVIEW COLUMNS ({len(header)}): {' | '.join(header)}" + ("" if header == HEADERS else "  <-- differs from the expected layout"))
+    for n, r in sheet.rows():
+        if r["Product ID"]:
+            print(f"ROW {n}: approve={r['Approve'] or '-'} reject={r['Reject'] or '-'} status={r['Status'][:70]!r} price={r['Price']} "
+                  f"title={r['Title'][:46]!r} category={r['Category'].replace(chr(10), ' + ')[:60]!r} tags={r['Tags'][:70]!r} "
+                  f"similar={r['Similar in store']!r}")
+    history = sheet.history()
+    print(f"HISTORY: {len(history)} lines: " + " | ".join(
+        f"{h['Event']} {h['Product ID']} {h['Title'][:28]!r} photos={len(h['Photos'].split())} prints={len(h['Photo fingerprints'].replace('|', ' ').split())}"
+        for h in history[-12:]))
+    index = sheet.store_index()
+    print(f"STORE INDEX: {len(index)} products" + (f", e.g. {next(iter(index.items()))[1]['key']}" if index else ""))
+    print("TABS: " + " | ".join(f"{ws.title}{' (hidden)' if getattr(ws, 'isSheetHidden', False) else ''}" for ws in sheet.book.worksheets()))

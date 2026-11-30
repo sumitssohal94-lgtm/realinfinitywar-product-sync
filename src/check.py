@@ -107,7 +107,7 @@ if __name__ == "__main__":
         sys.exit(0)
     if env("SHOW_PROBE", required=False):
         from . import probe
-        (probe.photos_report if env("SHOW_PROBE") == "photos" else probe.main)()
+        {"photos": probe.photos_report, "sheet": probe.sheet_report}.get(env("SHOW_PROBE"), probe.main)()
         sys.exit(0)
     check("Google Sheet", sheet)
     check("WooCommerce", woocommerce)

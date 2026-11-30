@@ -7,9 +7,9 @@ on:
         type: boolean
         default: false
       probe:
-        description: "Instead of testing, report on the store's existing products (facts) or their photo index (photos)"
+        description: "Instead of testing, report on the store's products (facts), their photo index (photos) or the review sheet (sheet)"
         type: choice
-        options: ["no", "facts", "photos"]
+        options: ["no", "facts", "photos", "sheet"]
         default: "no"
 concurrency:
   group: check
