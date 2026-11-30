@@ -315,7 +315,8 @@ class DrySheet:
                 print(f"{'Photo alt text':17}: {data['alts'].get(url, '')}")
 
     def set(self, row_number, fields):
-        pass
+        shown = {k: str(v).lstrip("'")[:110] for k, v in fields.items() if k in ("Status", "Title", "Price", "Tags", "Similar in store")}
+        print(f"(test run: row {row_number} would become {shown})")
 
     def log(self, job, message):
         print(f"[{job}] {message}")
