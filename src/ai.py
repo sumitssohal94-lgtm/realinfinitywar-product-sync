@@ -13,8 +13,8 @@ import re
 import time
 
 import requests
-from PIL import Image
 
+from . import photos
 from .catalog import canonical_tags, match_categories, one_per_branch, tag_key
 
 API = "https://api.anthropic.com/v1/messages"
@@ -94,25 +94,25 @@ Reply with JSON only, no other text:
 }}"""
 
 
-def _fetch(url, max_side=1000):
-    """Download a photo and shrink it, so each one costs little to check."""
-    try:
-        r = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0"})
-        r.raise_for_status()
-        img = Image.open(io.BytesIO(r.content))
-        if img.mode in ("RGBA", "LA", "P"):
-            img = img.convert("RGBA")
-            white = Image.new("RGB", img.size, (255, 255, 255))
-            white.paste(img, mask=img.split()[-1])
-            img = white
-        else:
-            img = img.convert("RGB")
-        img.thumbnail((max_side, max_side))
-        buf = io.BytesIO()
-        img.save(buf, "JPEG", quality=85)
-    except Exception:
-        return None
-    return "image/jpeg", base64.b64encode(buf.getvalue()).decode()
+def load_photos(urls, max_side=1000):
+    """Download each photo once: a small copy for the AI to look at, and fingerprints
+    for the duplicate check."""
+    out = []
+    for url in urls:
+        img = photos.download(url)
+        if img is None:
+            continue
+        out.append({"url": url, "prints": photos.fingerprints(img), "tiny": photos.tiny(img),
+                    "media": "image/jpeg", "data": _jpeg(img, max_side)})
+    return out
+
+
+def _jpeg(img, max_side):
+    img = img.copy()
+    img.thumbnail((max_side, max_side))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85)
+    return base64.b64encode(buf.getvalue()).decode()
 
 
 def _no_thinking(model):
@@ -243,6 +243,7 @@ def normalize_vision(raw, sent, catalog, cfg):
         "categories": one_per_branch(match_categories(picked, catalog.paths, 6))[
             : (cfg.get("categories") or {}).get("max_per_product", 3)],
         "tags": canonical_tags(tags, catalog.tags, rules.get("max", 10), rules.get("never") or []),
+        "characters": canonical_tags(characters, catalog.tags, 5, rules.get("never") or []),
         "product_type": _trim(raw.get("product_type"), 60),
         "visible_facts": [_trim(f, 120) for f in raw.get("visible_facts", []) if isinstance(f, str)][:6],
         "clean_images": clean,
@@ -251,23 +252,63 @@ def normalize_vision(raw, sent, catalog, cfg):
     }
 
 
-def inspect_photos(api_key, cfg, title, variants, price, catalog, image_urls):
+def inspect_photos(api_key, cfg, title, variants, price, catalog, loaded):
+    """loaded: the photos from load_photos()."""
     content = [{"type": "text", "text": VISION_PROMPT.format(
         store=_store(cfg), title=title, variants=variants or "none", price=price,
         categories="\n".join(catalog.paths) or "(none)",
         store_tags=", ".join(catalog.tags_in_use[:150]) or "(none yet)",
     )}]
     sent = {}
-    for url in image_urls:
-        img = _fetch(url)
-        if not img:
-            continue
-        n = len(sent) + 1
-        sent[n] = url
+    for n, photo in enumerate(loaded, start=1):
+        sent[n] = photo["url"]
         content.append({"type": "text", "text": f"Photo {n}:"})
-        content.append({"type": "image", "source": {"type": "base64", "media_type": img[0], "data": img[1]}})
+        content.append({"type": "image", "source": {"type": "base64", "media_type": photo["media"], "data": photo["data"]}})
     raw = _ask_json(api_key, cfg["ai"]["vision_model"], content)
     return normalize_vision(raw, sent, catalog, cfg)
+
+
+# --- Is it an item the store already sells, under other photos? -------------
+
+SAME_ITEM_PROMPT = """A store is deciding whether to add a new product.
+
+Photos A and B show the NEW product: {title}
+Photos 1 to {count} each show a product the store ALREADY sells:
+{names}
+
+Is the new product the same item as one of them? "The same item" means the same design of the
+same kind of thing: a shopper would call it the same product. Another photo angle, background,
+colour option, size or pack size does not make it a different item. The same character on a
+different design does make it a different item.
+
+Reply with JSON only, no other text:
+{{"same_as": the number of the matching photo, or 0 if none, "sure": true or false, "why": "at most 12 words"}}"""
+
+
+def same_item(api_key, cfg, title, loaded, store_products):
+    """Compare a find with store products that share its character and category.
+
+    loaded: the find's photos from load_photos(). store_products: [(name, picture)], a dozen at most.
+    Returns (position in store_products or None, sure, why)."""
+    if not (loaded and store_products):
+        return None, False, ""
+    content = [{"type": "text", "text": SAME_ITEM_PROMPT.format(
+        title=title, count=len(store_products),
+        names="\n".join(f"{n}. {name}" for n, (name, _) in enumerate(store_products, start=1)))}]
+    for label, photo in zip("AB", loaded[:2]):
+        content.append({"type": "text", "text": f"Photo {label} (new product):"})
+        content.append({"type": "image", "source": {"type": "base64", "media_type": photo["media"], "data": photo["data"]}})
+    for n, (_, picture) in enumerate(store_products, start=1):
+        content.append({"type": "text", "text": f"Photo {n} (already in the store):"})
+        content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": _jpeg(picture, 400)}})
+    raw = _ask_json(api_key, cfg["ai"]["vision_model"], content, max_tokens=3000)
+    try:
+        number = int(raw.get("same_as") or 0)
+    except (TypeError, ValueError):
+        number = 0
+    if not 1 <= number <= len(store_products):
+        return None, False, _trim(raw.get("why"), 100)
+    return number - 1, raw.get("sure") is True, _trim(raw.get("why"), 100)
 
 
 # --- Step 2: SEO copy -------------------------------------------------------

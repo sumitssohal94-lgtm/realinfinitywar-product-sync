@@ -388,7 +388,7 @@ def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
         def log(self, job, message):
             self.logs.append(message)
 
-    def fake_evaluate(ae, cfg, cand, catalog, api_key, n, seen):
+    def fake_evaluate(ae, cfg, cand, catalog, memory, api_key, n, seen):
         if cand["product_id"] == "14":
             raise scout.Skip("rating too low", "rating 4.1")
         if cand["product_id"] == "15":
@@ -398,7 +398,7 @@ def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
 
     monkeypatch.setattr(scout, "evaluate", fake_evaluate)
     sheet = FakeSheet()
-    scout.refresh(CFG, sheet, None, None, "key")
+    scout.refresh(CFG, sheet, None, None, None, "key")
     assert sheet.sets == [(2, {"Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-01"}),
                           (5, {"Status": "DROPPED: rating too low (rating 4.1)"}),
                           (7, {"Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29"})]   # row 6 untouched

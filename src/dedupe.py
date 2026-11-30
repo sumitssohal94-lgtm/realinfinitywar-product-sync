@@ -1,50 +1,52 @@
 """Memory of what the store already sells and what has been suggested before, so nothing is listed twice.
 
-Three checks, cheapest first:
+Checks, cheapest first:
 1. the AliExpress listing itself was suggested before (its ID is in Review or History);
-2. one of its photos is the same photo as a product already in the store;
-3. one of its photos is the same photo as something suggested or rejected before
-   (the same item sold by another seller).
-What photos can't catch (the same item photographed differently) is left to the reviewer,
-with a count of, and a link to, the similar products the store already has.
+2. one of its photos is the same picture as a photo of a product already in the store;
+3. one of its photos is the same picture as something suggested or rejected before
+   (the same item sold by another seller);
+4. it uses different photos but is the same item as a store product with the same character in
+   the same category: the AI compares the pictures (see ai.same_item).
 """
 import hashlib
 import json
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 
 from . import photos
 from .catalog import tag_key, term_name
 
-# The most bits that may differ: (whole photo, of 256; product only, of 64).
-SAME = (20, 12)          # the same photo: skip the find
-POSSIBLE = (44, 20)      # close: list the find, but point at the store product
+FORMAT = "2"             # how fingerprints are stored; raise it to have every store photo fingerprinted again
 PER_PRODUCT = 3          # photos fingerprinted per store product
 PER_FIND = 4             # photos compared per AliExpress find
-GENERIC = 3              # a photo shared by this many products is a size chart or banner, not a product
+# The most fingerprint bits that may differ: (whole photo, of 256; product only, of 64).
+SHORTLIST = (40, 16)     # close enough to take a closer look at the two pictures themselves
+SEEN = (8, 4)            # another seller re-using the very same picture file
+TWIN = (6, 3)            # two store products showing the same picture
+# The closer look (photos.difference): the most the worst block and the average may differ.
+SAME_PICTURE = (16.0, 6.0)
 
 
 def photos_key(product):
     """Changes when a product's first photos change, so it gets fingerprinted again."""
     srcs = [i.get("src", "") for i in (product.get("images") or [])[:PER_PRODUCT]]
-    return hashlib.md5(" ".join(srcs).encode()).hexdigest()[:12] if srcs else ""
+    return FORMAT + ":" + hashlib.md5(" ".join(srcs).encode()).hexdigest()[:10] if srcs else ""
 
 
 def update_store_index(products, saved, log=print, workers=8):
     """Fingerprint the photos of store products that are new or whose photos changed.
 
     saved: {product ID: {"key", "prints"}} as kept in the Store index tab.
-    Returns (rows for the tab, how many products were fingerprinted now)."""
+    Returns (rows for the tab, how many products were fingerprinted now).
+    A row's fingerprints are grouped by photo: photos separated by "|", in the product's own order."""
     todo = [p for p in products if photos_key(p) and saved.get(str(p["id"]), {}).get("key") != photos_key(p)]
 
     def work(product):
-        prints = []
+        per_photo = []
         for image in (product.get("images") or [])[:PER_PRODUCT]:
             img = photos.store_photo(image.get("src", ""))
-            if img is not None:
-                prints += photos.fingerprints(img)
-        return str(product["id"]), prints
+            per_photo.append(" ".join(photos.fingerprints(img)) if img is not None else "")
+        return str(product["id"]), "|".join(per_photo)
 
     fresh = {}
     if todo:
@@ -56,20 +58,31 @@ def update_store_index(products, saved, log=print, workers=8):
     rows = []
     for p in products:
         pid, key = str(p["id"]), photos_key(p)
-        prints = fresh[pid] if pid in fresh else saved.get(pid, {}).get("prints", [])
-        if key and prints:              # photos that couldn't be read are tried again next run
-            rows.append([pid, term_name(p), p.get("permalink", ""), key, " ".join(prints)])
+        prints = fresh[pid] if pid in fresh else saved.get(pid, {}).get("prints", "")
+        if key and prints.strip("| "):          # photos that couldn't be read are tried again next run
+            rows.append([pid, term_name(p), p.get("permalink", ""), key, prints])
     return rows, len(todo)
 
 
 def index_from_rows(rows):
-    """Photo index of the store. Photos used by several products (size charts, banners) are left out."""
-    used_by = Counter()
-    for row in rows:
-        used_by.update({p[:64] for p in row[4].split()})
-    index = photos.PhotoIndex()
+    """Photo index of the store, one entry per photo. A picture that several products show (a size
+    chart, a packaging shot, two listings of one item) is marked shared: it can't say which product
+    a find is, so a match on it is shown to the reviewer instead of being skipped."""
+    entries = []
     for pid, name, link, _, prints in rows:
-        index.add([p for p in prints.split() if used_by[p[:64]] < GENERIC], {"id": pid, "name": name, "link": link})
+        for n, photo in enumerate(prints.split("|")):
+            marks = photo.split()
+            if marks:
+                entries.append((marks, {"id": pid, "name": name, "link": link, "photo": n, "shared": False}))
+    firsts = [(int(marks[0][:64], 16), int(marks[0][64:], 16), ref) for marks, ref in entries]
+    for i, (whole, product, ref) in enumerate(firsts):
+        for other_whole, other_product, other in firsts[i + 1:]:
+            if other["id"] != ref["id"] and (whole ^ other_whole).bit_count() <= TWIN[0] \
+                    and (product ^ other_product).bit_count() <= TWIN[1]:
+                ref["shared"] = other["shared"] = True
+    index = photos.PhotoIndex()
+    for marks, ref in entries:
+        index.add(marks, ref)
     return index
 
 
@@ -79,11 +92,12 @@ class Memory:
     def __init__(self, store_url="", products=(), catalog=None):
         self.store_url = store_url.rstrip("/")
         self.products = list(products)
+        self.by_id = {str(p["id"]): p for p in self.products}
         self.catalog = catalog
         self.store = photos.PhotoIndex()      # photos of products in the store
         self.seen = photos.PhotoIndex()       # photos of finds suggested or rejected before
         self.known_ids = set()                # AliExpress product IDs suggested before
-        self.front_end_filter = False         # set by the caller when the shop page can filter by tag
+        self._tiny = {}
 
     # --- loading ---------------------------------------------------------
     def load_store(self, sheet, log=print):
@@ -91,30 +105,23 @@ class Memory:
         if done:
             sheet.save_store_index(rows)
         self.store = index_from_rows(rows)
-        log(f"Store photos: {len(rows)} products indexed ({done} fingerprinted now), {len(self.store)} fingerprints")
+        shared = sum(1 for _, _, ref in self.store.entries if ref["shared"])
+        log(f"Store photos: {len(rows)} products indexed ({done} fingerprinted now), "
+            f"{len(self.store)} fingerprints, {shared} of them of pictures that several products share")
 
-    def load_history(self, sheet, log=print):
-        """Read History, and add any product that is in Review but not yet in History."""
+    def load_history(self, sheet, log=print, recheck=None):
+        """Bring History up to date with Review (see note_review), then read it.
+
+        recheck: says which Review rows are about to be checked again (a refresh). Their photos
+        are left out here and added back one by one as each row passes, so of two waiting rows
+        that show the same item the first is kept and only the second is dropped."""
+        missing = note_review(sheet, log)
         review = sheet.rows()
+        dropped = {r["Product ID"].lstrip("'") for _, r in review
+                   if r["Status"].strip().upper().startswith("DROPPED") or (recheck and recheck(r))}
         history = sheet.history()
-        suggested = {h["Product ID"].lstrip("'") for h in history if h["Event"] == "SUGGESTED"}
-        missing = []
-        for _, r in review:
-            pid = r["Product ID"].lstrip("'")
-            if not pid or pid in suggested:
-                continue
-            try:
-                data = json.loads(r["Data"])
-            except ValueError:
-                data = {}
-            prints = data.get("prints") or _prints_of(data.get("gallery") or [])
-            missing.append({"Event": "SUGGESTED", "Product ID": pid, "Title": r["Title"].lstrip("'"),
-                            "Photo fingerprints": " ".join(prints)})
-        if missing:
-            sheet.add_history(missing)
-            log(f"History: noted {len(missing)} products from Review that weren't in it yet")
-        dropped = {r["Product ID"].lstrip("'") for _, r in review if r["Status"].strip().upper().startswith("DROPPED")}
-        for h in history + [dict(m, **{"When (UTC)": ""}) for m in missing]:
+        noted = {(h["Event"], h["Product ID"].lstrip("'")) for h in history}
+        for h in history + [m for m in missing if (m["Event"], m["Product ID"]) not in noted]:
             pid = h["Product ID"].lstrip("'")
             if not pid:
                 continue
@@ -123,19 +130,64 @@ class Memory:
             if h["Event"] == "SUGGESTED" and pid not in dropped:
                 self.seen.add(h.get("Photo fingerprints", "").split(), {"id": pid, "name": h.get("Title", "")})
         self.known_ids |= {r["Product ID"].lstrip("'") for _, r in review if r["Product ID"]}
+        log(f"History: {len(self.known_ids)} products suggested so far, {len(self.seen)} photo fingerprints remembered")
 
     # --- checks ----------------------------------------------------------
-    def check(self, prints, own_id=None):
-        """Is this find already known? Returns (verdict, match, possible):
-        verdict 'store' (already sold in the store) or 'seen' (suggested or rejected before) with the
-        matching product, or (None, None, a store product that looks close) when it is new."""
-        hit = self.store.closest(prints, SAME)
+    def _store_tiny(self, ref):
+        """Small copy of one store photo, fetched when a find's photo comes close to it."""
+        key = (ref["id"], ref["photo"])
+        if key not in self._tiny:
+            images = (self.by_id.get(ref["id"]) or {}).get("images") or []
+            img = photos.store_photo(images[ref["photo"]]["src"]) if ref["photo"] < len(images) else None
+            self._tiny[key] = photos.tiny(img) if img is not None else None
+        return self._tiny[key]
+
+    def check(self, loaded, own_id=None):
+        """Is this find already known? loaded: its first photos, each {"prints", "tiny"}.
+
+        Returns (verdict, match, possible):
+        - ("store", store product, None): one of its photos is the same picture as that product's;
+        - ("seen", earlier find, None): another seller's listing of something suggested or rejected before;
+        - (None, None, store product or None): new; 'possible' is a store product whose shared
+          picture it matches, which can't settle it either way."""
+        possible = None
+        for photo in loaded:
+            for _, _, ref in self.store.near(photo["prints"], SHORTLIST, top=3):
+                theirs = self._store_tiny(ref)
+                if not theirs:
+                    continue
+                worst, average = photos.closest_look(photo["tiny"], theirs)
+                if worst <= SAME_PICTURE[0] and average <= SAME_PICTURE[1]:
+                    if not ref["shared"]:
+                        return "store", ref, None
+                    possible = possible or ref
+        prints = [p for photo in loaded for p in photo["prints"]]
+        hit = self.seen.near(prints, SEEN, top=1, skip=lambda ref: ref["id"] == own_id)
         if hit:
-            return "store", hit, None
-        hit = self.seen.closest(prints, SAME, skip=lambda ref: ref["id"] == own_id)
-        if hit:
-            return "seen", hit, None
-        return None, None, self.store.closest(prints, POSSIBLE)
+            return "seen", hit[0][2], None
+        return None, None, possible
+
+    def lookalikes(self, category_paths, character, loaded, most=12):
+        """Store products that could be this find under other photos: same character, same
+        category. Returns (their count, link to see them all, [(product, picture)] to compare,
+        the ones whose main photo is nearest to the find's first, at most `most`)."""
+        alike, page = self.alike(category_paths, character)
+        if not alike:
+            return 0, page, []
+        mine = [int(p[:64], 16) for p in (loaded[0]["prints"] if loaded else [])]
+        main = {ref["id"]: whole for whole, _, ref in self.store.entries if ref["photo"] == 0}
+
+        def apart(product):
+            theirs = main.get(str(product["id"]))
+            return min(((m ^ theirs).bit_count() for m in mine), default=photos.BITS) if theirs is not None else photos.BITS
+
+        pictured = []
+        for product in sorted(alike, key=apart)[:most]:
+            images = product.get("images") or []
+            picture = photos.store_photo(images[0]["src"]) if images else None
+            if picture is not None:
+                pictured.append((product, picture))
+        return len(alike), page, pictured
 
     def remember(self, pid, title, prints):
         """Within one run: don't list the same item again from the next seller."""
@@ -143,24 +195,54 @@ class Memory:
         self.seen.add(prints, {"id": pid, "name": title})
 
     # --- what the store already has that is like this ---------------------
-    def similar(self, category_path, character):
-        """(how many store products share this category and this character, link to see them)."""
-        if not (self.catalog and category_path and character):
-            return 0, ""
-        cat_id = self.catalog.all_paths.get(category_path)
+    def alike(self, category_paths, character):
+        """Store products with this character in one of these categories, and a link to see them."""
+        if not (self.catalog and category_paths and character):
+            return [], ""
         tag = self.catalog.tag_terms.get(tag_key(character))
-        cat = self.catalog.category_terms.get(cat_id)
-        if not (cat and tag):
-            return 0, ""
-        count = sum(1 for p in self.products
-                    if any(c.get("id") == cat_id for c in p.get("categories") or [])
-                    and any(t.get("id") == tag["id"] for t in p.get("tags") or []))
-        query = urlencode({"post_type": "product", "product_cat": cat["slug"], "product_tag": tag["slug"]})
-        page = f"{self.store_url}/?{query}" if self.front_end_filter else f"{self.store_url}/wp-admin/edit.php?{query}"
-        return count, page
+        cat_ids = [self.catalog.all_paths[p] for p in category_paths if p in self.catalog.all_paths]
+        first = self.catalog.category_terms.get(cat_ids[0]) if cat_ids else None
+        if not (tag and first):
+            return [], ""
+        found = [p for p in self.products
+                 if any(c.get("id") in cat_ids for c in p.get("categories") or [])
+                 and any(t.get("id") == tag["id"] for t in p.get("tags") or [])]
+        query = urlencode({"post_type": "product", "product_cat": first["slug"], "product_tag": tag["slug"]})
+        return found, f"{self.store_url}/?{query}"
 
 
-def _prints_of(urls):
+def note_review(sheet, log=print):
+    """Keep History in step with Review. Returns the lines it added.
+
+    - Every product in Review gets a SUGGESTED line with its photo fingerprints, if it has
+      none yet. From then on the product is remembered even if its row is deleted.
+    - Rows ticked Reject leave Review and get a REJECTED line."""
+    suggested = {h["Product ID"].lstrip("'") for h in sheet.history() if h["Event"] == "SUGGESTED"}
+    missing = []
+    for _, r in sheet.rows():
+        pid = r["Product ID"].lstrip("'")
+        if not pid or pid in suggested:
+            continue
+        try:
+            data = json.loads(r["Data"])
+        except ValueError:
+            data = {}
+        prints = data.get("prints") or prints_of(data.get("gallery") or [])
+        missing.append({"Event": "SUGGESTED", "Product ID": pid, "Title": r["Title"].lstrip("'"),
+                        "Photo fingerprints": " ".join(prints)})
+    rejected = [{"Event": "REJECTED", "Product ID": r["Product ID"].lstrip("'"), "Title": r["Title"].lstrip("'")}
+                for r in sheet.take_rejected()]
+    if missing or rejected:
+        sheet.add_history(missing + rejected)
+    if missing:
+        log(f"History: noted {len(missing)} products from Review that weren't in it yet")
+    if rejected:
+        sheet.log("review", f"{len(rejected)} rejected products moved out of Review. They won't be suggested again.")
+    return missing + rejected
+
+
+def prints_of(urls):
+    """Fingerprints of the first photos at these addresses."""
     out = []
     for url in urls[:PER_FIND]:
         img = photos.download(url)

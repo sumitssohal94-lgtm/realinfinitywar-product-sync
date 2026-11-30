@@ -110,7 +110,7 @@ def download(url, timeout=20):
     """The photo at this address as an image, or None."""
     try:
         r = requests.get(url, timeout=timeout, headers=_HEADERS)
-        if r.status_code != 200 or not r.headers.get("content-type", "").startswith("image/"):
+        if r.status_code != 200:
             return None
         return open_image(r.content)
     except Exception:
@@ -140,18 +140,59 @@ class PhotoIndex:
     def add(self, prints, ref):
         self.entries += [(int(p[:64], 16), int(p[64:], 16), ref) for p in prints if len(p) == 80]
 
-    def closest(self, prints, limits=(BITS, 64), skip=None):
-        """The nearest photo within the limits, as (whole bits apart, product bits apart, product),
-        or None. limits: the most bits that may differ, (whole photo of 256, product only of 64).
-        skip: a function that says which products to leave out."""
-        best = None
+    def near(self, prints, limits=(BITS, 64), top=3, skip=None):
+        """The nearest photos within the limits, closest first, as
+        [(whole bits apart, product bits apart, reference)], each photo once.
+        limits: the most bits that may differ, (whole photo of 256, product only of 64).
+        skip: a function that says which references to leave out."""
+        found = {}
         for p in prints:
             whole, product = int(p[:64], 16), int(p[64:], 16)
             for other_whole, other_product, ref in self.entries:
                 d = (whole ^ other_whole).bit_count()
-                if d > limits[0] or (best and d >= best[0]):
+                if d > limits[0]:
                     continue
                 d2 = (product ^ other_product).bit_count()
-                if d2 <= limits[1] and not (skip and skip(ref)):
-                    best = (d, d2, ref)
-        return best
+                if d2 > limits[1] or (skip and skip(ref)):
+                    continue
+                if id(ref) not in found or (d, d2) < found[id(ref)][:2]:
+                    found[id(ref)] = (d, d2, ref)
+        return sorted(found.values(), key=lambda hit: hit[:2])[:top]
+
+
+# --- a closer look, for photos whose fingerprints are close -------------------------------
+
+_GRID, _BLOCK = 96, 6          # 96x96 points, judged in 16x16 = 256 blocks
+
+
+def tiny(img):
+    """Small copies of a photo for comparing two photos point by point: the photo itself and,
+    when it isn't square, its centre square (what a store thumbnail may be)."""
+    img = img.convert("RGB")
+    out = [list(img.resize((_GRID, _GRID), Image.BOX).getdata())]
+    w, h = img.size
+    if min(w, h) > 0 and abs(w - h) / max(w, h) > 0.08:
+        side = min(w, h)
+        left, top = (w - side) // 2, (h - side) // 2
+        out.append(list(img.crop((left, top, left + side, top + side)).resize((_GRID, _GRID), Image.BOX).getdata()))
+    return out
+
+
+def difference(a, b):
+    """How different two tiny copies are: (the worst of 256 blocks, the average), each 0-255.
+
+    The same photo at another size or quality differs a little everywhere. The same mug with a
+    different logo differs a lot in one place, which the worst block shows and an average hides."""
+    blocks, total = [0.0] * (_GRID // _BLOCK) ** 2, 0.0
+    per_row = _GRID // _BLOCK
+    for i, (x, y) in enumerate(zip(a, b)):
+        d = (abs(x[0] - y[0]) + abs(x[1] - y[1]) + abs(x[2] - y[2])) / 3
+        row, col = divmod(i, _GRID)
+        blocks[(row // _BLOCK) * per_row + col // _BLOCK] += d
+        total += d
+    return max(blocks) / (_BLOCK * _BLOCK), total / (_GRID * _GRID)
+
+
+def closest_look(tinies_a, tinies_b):
+    """The smallest difference between any copy of one photo and any copy of the other."""
+    return min(difference(a, b) for a in tinies_a for b in tinies_b)

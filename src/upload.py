@@ -8,6 +8,7 @@ from .aliexpress import AliExpress, parse_product, select_skus
 from .auth import ensure_token
 from .catalog import (Catalog, canonical_tags, match_categories, split_categories,
                       split_tags, tag_key)
+from .dedupe import note_review
 from .pricing import price_for, scaled
 from .sheet import Sheet
 from .util import env, load_config, to_float
@@ -207,8 +208,10 @@ def upload_row(cfg, ae, woo, catalog, row):
 def main():
     cfg = load_config()
     sheet = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
+    note_review(sheet)                  # rows ticked Reject leave Review and are remembered
     todo = [(n, r) for n, r in sheet.rows()
-            if r["Approve"].upper() == "TRUE" and r["Status"].strip().upper() in READY and r["Data"]]
+            if r["Approve"].upper() == "TRUE" and r["Reject"].upper() != "TRUE"
+            and r["Status"].strip().upper() in READY and r["Data"]]
     if not todo:
         print("Nothing approved to upload.")
         return

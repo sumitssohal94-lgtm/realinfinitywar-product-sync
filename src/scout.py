@@ -10,7 +10,8 @@ from . import ai
 from .aliexpress import (AliExpress, parse_freight, parse_product, parse_search,
                          pick_shipping, select_skus)
 from .auth import ensure_token
-from .catalog import Catalog
+from .catalog import Catalog, term_name
+from .dedupe import PER_FIND, Memory
 from .pricing import margin, price_for
 from .sheet import DrySheet, Sheet
 from .util import dump_debug, env, load_config, shape, sheet_text, to_float
@@ -49,7 +50,7 @@ def run_settings(cfg):
     return {"queries": queries, "rows": rows, "candidates": candidates, "pages": pages}
 
 
-def evaluate(ae, cfg, candidate, catalog, api_key, debug_count, seen_listings):
+def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_listings):
     f, store = cfg["filters"], cfg["store"]
     pid = candidate["product_id"]
     raw = ae.product_get(pid, store["ship_to_country"], store["currency"], store["language"])
@@ -121,8 +122,19 @@ def evaluate(ae, cfg, candidate, catalog, api_key, debug_count, seen_listings):
     to_check = list(dict.fromkeys(p["images"] + variant_images))[: cfg["ai"]["max_images_per_product"]]
     variants = variant_summary(skus)
 
+    # Is it something the store already sells, or that you were shown before? Judged on the
+    # photos alone, before any AI is paid for.
+    loaded = ai.load_photos(to_check)
+    main_photos = [photo for photo in loaded if photo["url"] in set(p["images"][:PER_FIND])]
+    prints = [fp for photo in main_photos for fp in photo["prints"]]
+    verdict, match, twin = memory.check(main_photos, own_id=pid)
+    if verdict == "store":
+        raise Skip("already in your store", f"same picture as {match['name'][:60]!r} {match['link']}")
+    if verdict == "seen":
+        raise Skip("shown to you before", f"same picture as {match['name'][:60]!r}")
+
     # Step 1 (cheap): photos, fit, categories and tags.
-    vision = ai.inspect_photos(api_key, cfg, p["title"], variants, price, catalog, to_check)
+    vision = ai.inspect_photos(api_key, cfg, p["title"], variants, price, catalog, loaded)
     if vision["fit_score"] < f["min_fit_score"]:
         raise Skip("low fit score", f"fit {vision['fit_score']}: {vision['fit_reason']}")
     clean = vision["clean_images"]
@@ -133,6 +145,25 @@ def evaluate(ae, cfg, candidate, catalog, api_key, debug_count, seen_listings):
     if not gallery:
         gallery, clean_variants = clean_variants[:1], clean_variants[1:]
 
+    # Same item as one the store has, but photographed differently? The AI compares it with
+    # the store's products that have the same character in the same category.
+    similar = ""
+    if twin:
+        similar = f'=HYPERLINK("{twin["link"]}","Same picture as one of yours")'
+    elif vision["characters"] and vision["categories"]:
+        count, page, pictured = memory.lookalikes(vision["categories"], vision["characters"][0],
+                                                  [ph for ph in loaded if ph["url"] in clean] or loaded,
+                                                  (cfg.get("duplicates") or {}).get("compare_with", 12))
+        similar = f'=HYPERLINK("{page}","{count} similar")' if count else "none yet"
+        if pictured:
+            which, sure, why = ai.same_item(api_key, cfg, p["title"], [ph for ph in loaded if ph["url"] in clean] or loaded,
+                                            [(term_name(product), picture) for product, picture in pictured])
+            if which is not None and sure:
+                have = pictured[which][0]
+                if (cfg.get("duplicates") or {}).get("lookalikes", "flag") == "skip":
+                    raise Skip("looks like one you already have", f"{term_name(have)[:60]!r} {have.get('permalink', '')}: {why}")
+                similar = f'=HYPERLINK("{have.get("permalink", "")}","Looks like one you have")'
+
     # Step 2 (only for products that passed): SEO copy.
     seo = ai.write_seo(api_key, cfg, p["title"], variants, p["specs"], vision, gallery + clean_variants)
     alts = seo.pop("alts")
@@ -141,14 +172,16 @@ def evaluate(ae, cfg, candidate, catalog, api_key, debug_count, seen_listings):
     data = {
         "v": 2, "product_id": pid, "shipping": ship["fee"], "ship_method": ship["method"], "ship_days": ship["days"],
         "suggested_price": price, "cost_snapshot": cheapest["price"], "categories": vision["categories"],
-        "gallery": gallery, "variant_images": clean_variants, "alts": alts, "seo": seo,
+        "gallery": gallery, "variant_images": clean_variants, "alts": alts, "seo": seo, "prints": prints,
     }
     seen_listings.update(fingerprints)
+    memory.remember(pid, seo["title"], prints)
     review = cfg["review"]
     auto = review["auto_approve"] and (whitelisted or not review["auto_approve_whitelist_only"])
     link = f"https://www.aliexpress.com/item/{pid}.html"
     return {
         "Approve": "TRUE" if auto else "FALSE",
+        "Reject": "FALSE",
         "Status": "NEW",
         "Image": f'=IMAGE("{gallery[0]}")',
         "Title": sheet_text(seo["title"]),
@@ -169,16 +202,26 @@ def evaluate(ae, cfg, candidate, catalog, api_key, debug_count, seen_listings):
         "Product ID": "'" + pid,
         "Category": "\n".join(vision["categories"]),
         "Tags": sheet_text(", ".join(vision["tags"])),
+        "Similar in store": similar,
         "Store link": "",
         "Found": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         "Data": json.dumps(data, separators=(",", ":")),
     }
 
 
+def waiting(row):
+    """A Review row that is still yours to decide: not ticked, not uploaded."""
+    status = row["Status"].strip().upper()
+    return bool(row["Product ID"]) and (status == "NEW" or status.startswith("DROPPED")) \
+        and row["Approve"].upper() != "TRUE" and row.get("Reject", "").upper() != "TRUE"
+
+
 def main():
     cfg = load_config()
     dry = bool(env("DRY_RUN", required=False))
-    sheet = DrySheet() if dry else Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
+    sheet = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
+    if dry:
+        sheet = DrySheet(sheet)
     try:
         run(cfg, sheet)
     except Exception as e:
@@ -191,19 +234,19 @@ def run(cfg, sheet):
     settings = run_settings(cfg)
     ae = AliExpress(env("AE_APP_KEY"), env("AE_APP_SECRET"), ensure_token())
     woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
-    try:
-        habits = woo.tag_habits()
-    except Exception as e:      # nice to have; tagging still works without it
-        print(f"(could not read how existing products are tagged: {e})")
-        habits = None
-    catalog = Catalog(woo.categories(), woo.tags(), cfg, habits)
-    print(f"Store: {len(catalog.paths)} categories to choose from, {len(catalog.tags_in_use)} tags in use, "
-          f"{len(catalog.companions)} tags with a learned universe or team")
+    products = woo.all_products()
+    catalog = Catalog(woo.categories(), woo.tags(), cfg, woo.tag_habits())
+    print(f"Store: {len(products)} products, {len(catalog.paths)} categories to choose from, "
+          f"{len(catalog.tags_in_use)} tags in use, {len(catalog.companions)} tags with a learned universe or team")
+    refreshing = bool(env("REFRESH", required=False))
+    memory = Memory(env("WC_URL"), products, catalog)
+    memory.load_history(sheet, recheck=waiting if refreshing else None)   # also clears rows ticked Reject
+    memory.load_store(sheet)
     api_key = env("ANTHROPIC_API_KEY")
-    if env("REFRESH", required=False):
-        return refresh(cfg, sheet, ae, catalog, api_key)
+    if refreshing:
+        return refresh(cfg, sheet, ae, catalog, memory, api_key)
 
-    known = sheet.product_ids()
+    known = memory.known_ids
     seen, per_query = set(), []
     for qi, query in enumerate(settings["queries"]):
         found = []
@@ -232,7 +275,7 @@ def run(cfg, sheet):
             break
         print(f"Checking {cand['product_id']} {cand['title'][:60]}")
         try:
-            rows.append(evaluate(ae, cfg, cand, catalog, api_key, n, seen_listings))
+            rows.append(evaluate(ae, cfg, cand, catalog, memory, api_key, n, seen_listings))
         except Skip as s:
             reasons[str(s)] += 1
             print(f"  skipped: {s} ({s.detail})" if s.detail else f"  skipped: {s}")
@@ -241,6 +284,8 @@ def run(cfg, sheet):
             print(f"  error: {e}")
 
     sheet.add_rows(rows)
+    sheet.add_history([{"Event": "SUGGESTED", "Product ID": r["Product ID"].lstrip("'"), "Title": r["Title"].lstrip("'"),
+                        "Photo fingerprints": " ".join(json.loads(r["Data"])["prints"])} for r in rows])
     skipped = ", ".join(f"{k}: {v}" for k, v in reasons.most_common()) or "none"
     checks = sum(u["calls"] for u in ai.USAGE.values())
     usage = "; ".join(f"{m}: {u['input']} in, {u['output']} out" for m, u in ai.USAGE.items())
@@ -249,23 +294,19 @@ def run(cfg, sheet):
                       f"AI calls: {checks}, about ${ai.cost_usd():.2f} ({usage})")
 
 
-def refresh(cfg, sheet, ae, catalog, api_key):
+def refresh(cfg, sheet, ae, catalog, memory, api_key):
     """Re-check the products still waiting in the sheet with today's rules (price, photos,
     categories, tags, SEO copy). Rows you already ticked or uploaded are left alone.
     A row dropped by an earlier refresh is checked again too, and comes back if it passes now."""
-    def waits(r):
-        status = r["Status"].strip().upper()
-        return r["Product ID"] and (status == "NEW" or status.startswith("DROPPED")) and r["Approve"].upper() != "TRUE"
-
-    waiting = [(n, r) for n, r in sheet.rows() if waits(r)]
+    rows = [(n, r) for n, r in sheet.rows() if waiting(r)]
     reasons, updated, unsure, seen_listings = Counter(), 0, 0, set()
-    for i, (n, old) in enumerate(waiting):
+    for i, (n, old) in enumerate(rows):
         pid = old["Product ID"].lstrip("'")
         print(f"Re-checking row {n}: {pid} {old['Title'][:60]}")
         cand = {"product_id": pid, "title": old["Title"],
                 "rating": to_float(old["Rating"]), "orders": to_float(old["Orders"])}
         try:
-            row = evaluate(ae, cfg, cand, catalog, api_key, i, seen_listings)
+            row = evaluate(ae, cfg, cand, catalog, memory, api_key, i, seen_listings)
         except Skip as s:
             if s.temporary:              # couldn't tell this time: leave the row exactly as it is
                 unsure += 1
@@ -280,11 +321,12 @@ def refresh(cfg, sheet, ae, catalog, api_key):
             print(f"  left as it is, error: {e}")
             continue
         row.pop("Approve")
+        row.pop("Reject", None)
         row["Found"] = old["Found"] or row["Found"]
         sheet.set(n, row)
         updated += 1
     dropped = ", ".join(f"{k}: {v}" for k, v in reasons.most_common()) or "none"
-    sheet.log("refresh", f"{len(waiting)} waiting rows re-checked: {updated} updated, {unsure} left as they were "
+    sheet.log("refresh", f"{len(rows)} waiting rows re-checked: {updated} updated, {unsure} left as they were "
                          f"(a lookup failed). Dropped - {dropped}. AI cost about ${ai.cost_usd():.2f}")
 
 

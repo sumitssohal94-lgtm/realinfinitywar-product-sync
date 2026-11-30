@@ -234,12 +234,12 @@ class Sheet:
         ] for e in events])
 
     def store_index(self):
-        """{store product ID: {"key": which photos were fingerprinted, "prints": [...]}}"""
+        """{store product ID: {"key": which photos were fingerprinted, "prints": "... | ..."}}"""
         try:
             values = self.book.worksheet("Store index").get_all_values()[1:]
         except gspread.WorksheetNotFound:
             return {}
-        return {row[0]: {"key": row[3], "prints": row[4].split()} for row in values if len(row) >= 5 and row[0]}
+        return {row[0]: {"key": row[3], "prints": row[4]} for row in values if len(row) >= 5 and row[0]}
 
     def save_store_index(self, rows):
         try:

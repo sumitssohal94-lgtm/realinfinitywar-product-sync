@@ -90,6 +90,15 @@ categories:
   never_use: [Exclusive, Fresh Arrivals, I Love You 3000]   # the AI never picks these
   always_add: []             # put every uploaded product here too, e.g. [Fresh Arrivals]
 
+duplicates:
+  # A find is always skipped when one of its photos is the same picture as a
+  # product already in your store, or as something you were shown before.
+  # When the photos differ but the AI is sure it is an item you already sell:
+  #   flag = list it, with a "Looks like one you have" link for you to judge
+  #   skip = don't list it at all
+  lookalikes: flag
+  compare_with: 12           # your products shown to the AI per find, nearest first
+
 tags:
   # Each product is tagged with its universe (MARVEL, DC), its team
   # (Avengers, Justice League...), its characters, and anything else
