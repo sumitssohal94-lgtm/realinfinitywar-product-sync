@@ -1,6 +1,7 @@
 """Find AliExpress products worth adding and list them in the Review sheet."""
 import json
 import math
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from itertools import zip_longest
@@ -17,9 +18,13 @@ from .woo import Woo
 
 
 class Skip(Exception):
-    def __init__(self, reason, detail=""):
+    """This product isn't suggested. temporary=True means we couldn't tell (a lookup
+    failed), so it may be tried again later and must not count against the product."""
+
+    def __init__(self, reason, detail="", temporary=False):
         super().__init__(reason)
         self.detail = detail
+        self.temporary = temporary
 
 
 def variant_summary(skus):
@@ -82,21 +87,28 @@ def evaluate(ae, cfg, candidate, catalog, api_key, debug_count, seen_listings):
     if not f["cost_min"] <= cheapest["price"] <= f["cost_max"]:
         raise Skip("cost outside range", f"cost {cheapest['price']}")
 
+    options, problem, freight_raw = [], "", None
     try:
-        freight_raw = ae.freight(pid, cheapest["sku_id"], store["ship_to_country"], store["currency"])
+        for attempt in range(3):     # an empty reply is usually a hiccup: ask again before believing it
+            freight_raw = ae.freight(pid, cheapest["sku_id"], store["ship_to_country"], store["currency"])
+            options = parse_freight(freight_raw)
+            if options or attempt == 2:
+                break
+            time.sleep(4 * (attempt + 1))
         if debug_count < 3:
             dump_debug(f"freight_{pid}", freight_raw)
-        options = parse_freight(freight_raw)
-        if env("DRY_RUN", required=False):
-            print(f"  shipping options: {options[:4]}")
-            if not options:
-                print("--- outline of the shipping reply ---\n" + shape(freight_raw))
-        ship = pick_shipping(options, f["max_delivery_days"])
     except Exception as e:
-        print(f"  freight lookup failed for {pid}: {e}")
-        ship = None
+        problem = str(e)
+    if env("DRY_RUN", required=False):
+        print(f"  shipping options: {options[:4]}")
+    if not options:
+        if freight_raw is not None:
+            print("  shipping reply had no options:\n" + shape(freight_raw, 2, 5))
+        raise Skip("shipping lookup gave no answer", problem or "empty reply", temporary=True)
+    ship = pick_shipping(options, f["max_delivery_days"])
     if not ship:
-        raise Skip("no shipping within delivery limit")
+        fastest = min((o["days"] for o in options if o["days"]), default=None)
+        raise Skip("no shipping within delivery limit", f"fastest takes {fastest:.0f} days" if fastest else "")
 
     price, _ = price_for(cheapest["price"], ship["fee"], cfg["pricing"])
     base = cheapest["price"] + ship["fee"]
@@ -239,10 +251,14 @@ def run(cfg, sheet):
 
 def refresh(cfg, sheet, ae, catalog, api_key):
     """Re-check the products still waiting in the sheet with today's rules (price, photos,
-    categories, tags, SEO copy). Rows you already ticked or uploaded are left alone."""
-    waiting = [(n, r) for n, r in sheet.rows()
-               if r["Product ID"] and r["Status"].strip().upper() == "NEW" and r["Approve"].upper() != "TRUE"]
-    reasons, updated, seen_listings = Counter(), 0, set()
+    categories, tags, SEO copy). Rows you already ticked or uploaded are left alone.
+    A row dropped by an earlier refresh is checked again too, and comes back if it passes now."""
+    def waits(r):
+        status = r["Status"].strip().upper()
+        return r["Product ID"] and (status == "NEW" or status.startswith("DROPPED")) and r["Approve"].upper() != "TRUE"
+
+    waiting = [(n, r) for n, r in sheet.rows() if waits(r)]
+    reasons, updated, unsure, seen_listings = Counter(), 0, 0, set()
     for i, (n, old) in enumerate(waiting):
         pid = old["Product ID"].lstrip("'")
         print(f"Re-checking row {n}: {pid} {old['Title'][:60]}")
@@ -251,21 +267,25 @@ def refresh(cfg, sheet, ae, catalog, api_key):
         try:
             row = evaluate(ae, cfg, cand, catalog, api_key, i, seen_listings)
         except Skip as s:
+            if s.temporary:              # couldn't tell this time: leave the row exactly as it is
+                unsure += 1
+                print(f"  left as it is: {s} ({s.detail})")
+                continue
             reasons[str(s)] += 1
             print(f"  no longer passes: {s} ({s.detail})" if s.detail else f"  no longer passes: {s}")
             sheet.set(n, {"Status": f"DROPPED: {s}" + (f" ({s.detail[:110]})" if s.detail else "")})
             continue
         except Exception as e:
-            reasons["error"] += 1
-            print(f"  error: {e}")
+            unsure += 1
+            print(f"  left as it is, error: {e}")
             continue
         row.pop("Approve")
         row["Found"] = old["Found"] or row["Found"]
         sheet.set(n, row)
         updated += 1
     dropped = ", ".join(f"{k}: {v}" for k, v in reasons.most_common()) or "none"
-    sheet.log("refresh", f"{len(waiting)} waiting rows re-checked: {updated} updated. Dropped - {dropped}. "
-                         f"AI cost about ${ai.cost_usd():.2f}")
+    sheet.log("refresh", f"{len(waiting)} waiting rows re-checked: {updated} updated, {unsure} left as they were "
+                         f"(a lookup failed). Dropped - {dropped}. AI cost about ${ai.cost_usd():.2f}")
 
 
 if __name__ == "__main__":

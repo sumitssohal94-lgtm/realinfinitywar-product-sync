@@ -10,7 +10,7 @@ Finds AliExpress products that fit realinfinitywar.com, checks their photos, wri
 4. **Approved rows are uploaded** by the *2. Upload approved products* job (ask Claude to run it, or turn its timer on). The row's Status changes to `UPLOADED` with an **Edit** link.
    - Products are created as **drafts** for now. Change `status: draft` to `status: publish` in `config.yaml` to go live directly.
    - Later, set `auto_approve: true` in `config.yaml` to skip the ticking step.
-5. **After changing a rule**, ask Claude to "refresh the sheet". The products still waiting (not ticked, not uploaded) are checked again with the new rules: price, photos, category, tags and SEO copy. A product that no longer passes is marked `DROPPED` with the reason.
+5. **After changing a rule**, ask Claude to "refresh the sheet". The products still waiting (not ticked, not uploaded) are checked again with the new rules: price, photos, category, tags and SEO copy. A product that no longer passes is marked `DROPPED` with the reason. A dropped product is checked again on the next refresh and comes back if it passes then. If AliExpress doesn't answer a lookup, the row is left as it is.
 
 Status values you may see:
 

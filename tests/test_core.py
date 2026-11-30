@@ -377,6 +377,9 @@ def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
                 (3, {**blank, "Product ID": "12", "Status": "NEW", "Approve": "TRUE"}),              # you ticked it
                 (4, {**blank, "Product ID": "13", "Status": "UPLOADED (draft)", "Approve": "TRUE"}),  # already in store
                 (5, {**blank, "Product ID": "14", "Status": "NEW", "Approve": "FALSE"}),
+                (6, {**blank, "Product ID": "15", "Status": "NEW", "Approve": "FALSE"}),              # lookup will fail
+                (7, {**blank, "Product ID": "16", "Status": "DROPPED: rating too low", "Approve": "FALSE",
+                     "Orders": "500", "Rating": "4.8"}),                                              # passes again now
             ]
 
         def set(self, n, fields):
@@ -388,6 +391,8 @@ def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
     def fake_evaluate(ae, cfg, cand, catalog, api_key, n, seen):
         if cand["product_id"] == "14":
             raise scout.Skip("rating too low", "rating 4.1")
+        if cand["product_id"] == "15":
+            raise scout.Skip("shipping lookup gave no answer", "empty reply", temporary=True)
         assert cand["orders"] == 500 and cand["rating"] == 4.8
         return {"Approve": "FALSE", "Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29"}
 
@@ -395,5 +400,6 @@ def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
     sheet = FakeSheet()
     scout.refresh(CFG, sheet, None, None, "key")
     assert sheet.sets == [(2, {"Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-01"}),
-                          (5, {"Status": "DROPPED: rating too low (rating 4.1)"})]
-    assert "2 waiting rows re-checked: 1 updated" in sheet.logs[0]
+                          (5, {"Status": "DROPPED: rating too low (rating 4.1)"}),
+                          (7, {"Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29"})]   # row 6 untouched
+    assert "4 waiting rows re-checked: 2 updated, 1 left as they were" in sheet.logs[0]
