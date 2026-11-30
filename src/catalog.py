@@ -124,12 +124,13 @@ def canonical_tags(names, store_tags=(), limit=10, never=()):
     return out[:limit]
 
 
-def companions(totals, pairs, min_products=5, share=0.6):
+def companions(totals, pairs, min_products=10, share=0.6):
     """{tag key: [broader tags]} learned from the store's own products.
 
     If most products tagged Spiderman are also tagged MARVEL and Avengers, a new Spiderman
     product gets those two as well. Only broader tags count (ones on more products than the
-    tag itself), so MARVEL never drags Avengers onto every Marvel product."""
+    tag itself), so MARVEL never drags Avengers onto every Marvel product, and a tag needs
+    10 products behind it before anything is learned from it."""
     out = {}
     for (a, b), together in pairs.items():
         if totals[a] >= min_products and totals[b] > totals[a] and together / totals[a] >= share:

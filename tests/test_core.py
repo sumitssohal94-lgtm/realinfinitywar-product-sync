@@ -76,13 +76,13 @@ def test_tags_reuse_the_stores_spelling():
 
 def test_universe_and_team_are_learned_from_the_stores_own_products():
     from collections import Counter
-    totals = Counter({"MARVEL": 100, "Avengers": 70, "Spiderman": 10, "Deadpool": 8, "Glow in the Dark": 6, "Rare": 2})
+    totals = Counter({"MARVEL": 100, "Avengers": 70, "Spiderman": 10, "Deadpool": 12, "Glow in the Dark": 6, "Rare": 8})
     pairs = Counter({("Spiderman", "MARVEL"): 10, ("Spiderman", "Avengers"): 9, ("MARVEL", "Avengers"): 70,
-                     ("Avengers", "MARVEL"): 70, ("Deadpool", "MARVEL"): 8, ("Deadpool", "Avengers"): 2,
-                     ("MARVEL", "Spiderman"): 10, ("Rare", "MARVEL"): 2})
+                     ("Avengers", "MARVEL"): 70, ("Deadpool", "MARVEL"): 12, ("Deadpool", "Avengers"): 2,
+                     ("MARVEL", "Spiderman"): 10, ("Rare", "MARVEL"): 8})
     learned = companions(totals, pairs)
     assert learned == {"spiderman": ["MARVEL", "Avengers"], "avengers": ["MARVEL"], "deadpool": ["MARVEL"]}
-    # MARVEL does not pull in Avengers (narrower), and a tag on 2 products is too little to learn from.
+    # MARVEL does not pull in Avengers (narrower), and a tag on 8 products is too little to learn from.
     cat = Catalog(CATS, TAGS, CFG, (totals, pairs))
     vision = ai.normalize_vision({"characters": ["Spider-Man"], "extra_tags": ["Glow in the Dark"], "images": []}, {}, cat, CFG)
     assert vision["tags"] == ["MARVEL", "Avengers", "Spiderman", "Glow in the Dark"]

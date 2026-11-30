@@ -72,12 +72,6 @@ def catalog():
         names.setdefault(tag_key(t["name"]), term_name(t))
     print("TAG HABITS: " + " | ".join(
         f"{names.get(k, k)} ({totals.get(names.get(k, k), 0)}) -> {', '.join(v)}" for k, v in catalog.companions.items()))
-    seen = {}
-    for (a, b), n in pairs.items():      # for judging the rule: the strongest pairings, whatever their direction
-        if totals[a] >= 5 and totals[b] > totals[a]:
-            seen.setdefault(a, []).append(f"{b} {n * 100 // totals[a]}%")
-    print("TAG PAIRS: " + " | ".join(f"{a} ({totals[a]}): {', '.join(sorted(v, key=lambda x: -int(x.rsplit(' ', 1)[1][:-1]))[:4])}"
-                                     for a, v in sorted(seen.items(), key=lambda kv: -totals[kv[0]])))
     counts = {c["id"]: c["count"] for c in cats}
     print("CATEGORIES THE AI MAY USE: " + " | ".join(f"{p} ({counts[i]})" for p, i in catalog.paths.items()))
     print("CATEGORIES LEFT OUT: " + " | ".join(sorted(set(catalog_all(cats)) - set(catalog.paths))))
