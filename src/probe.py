@@ -205,3 +205,93 @@ def sheet_report():
     index = sheet.store_index()
     print(f"STORE INDEX: {len(index)} products" + (f", e.g. {next(iter(index.items()))[1]['key']}" if index else ""))
     print("TABS: " + " | ".join(f"{ws.title}{' (hidden)' if getattr(ws, 'isSheetHidden', False) else ''}" for ws in sheet.book.worksheets()))
+
+
+def pricing_report():
+    """How the store's own price points have sold, to ground a pricing rule in what works here.
+    Only totals are read and printed: units sold per product, and store-wide order totals."""
+    from collections import defaultdict
+    from datetime import date, datetime, timedelta
+
+    from .catalog import Catalog
+    from .util import load_config
+
+    woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
+    catalog = Catalog(woo.categories(), woo.tags(), load_config())
+    paths = {i: p for p, i in catalog.all_paths.items()}
+
+    products, page = [], 1
+    while page <= 60:
+        batch = woo._req("GET", "products", params={
+            "per_page": 100, "page": page, "status": "publish",
+            "_fields": "id,price,regular_price,sale_price,total_sales,categories,date_created,type"})
+        products.extend(batch)
+        if len(batch) < 100:
+            break
+        page += 1
+    today = datetime.now()
+    rows = []
+    for p in products:
+        try:
+            price = float(p.get("price") or 0)
+        except ValueError:
+            continue
+        if price <= 0:
+            continue
+        try:
+            years = max((today - datetime.fromisoformat(p["date_created"])).days / 365.0, 0.25)
+        except (KeyError, ValueError):
+            years = 1.0
+        rows.append({"price": price, "sold": int(p.get("total_sales") or 0), "years": years,
+                     "sale": bool(p.get("sale_price")), "cats": [c["id"] for c in p.get("categories") or []]})
+    sold = sum(r["sold"] for r in rows)
+    print(f"PRODUCTS: {len(rows)} priced, {sold} units sold in all, {sum(1 for r in rows if r['sold'] == 0)} never sold, "
+          f"{sum(1 for r in rows if r['sale'])} with a sale price, typical age {sorted(r['years'] for r in rows)[len(rows) // 2]:.1f} years")
+
+    def line(group):
+        units, years = sum(r["sold"] for r in group), sum(r["years"] for r in group)
+        return (f"{len(group)} products, {units} sold, {units / years:.2f} per product-year, "
+                f"{100 * sum(1 for r in group if r['sold']) // len(group)}% ever sold")
+
+    edges = [(0, 10), (10, 13), (13, 16), (16, 20), (20, 25), (25, 30), (30, 40), (40, 60), (60, 100), (100, 10000)]
+    print("BY PRICE, WHOLE STORE: " + " | ".join(
+        f"${a}-{b - 0.01:.2f}: {line(g)}" for a, b in edges if (g := [r for r in rows if a <= r["price"] < b])))
+
+    by_cat = defaultdict(list)
+    for r in rows:
+        for c in r["cats"]:
+            by_cat[c].append(r)
+    leaves = [(c, g) for c, g in by_cat.items() if c in paths and len(g) >= 12]
+    for c, group in sorted(leaves, key=lambda kv: paths[kv[0]]):
+        points = defaultdict(list)
+        for r in group:
+            points[r["price"]].append(r)
+        top = sorted(points.items(), key=lambda kv: -len(kv[1]))[:6]
+        print(f"CATEGORY {paths[c]}: {line(group)} || " + " | ".join(f"${price:.2f}: {line(g)}" for price, g in sorted(top)))
+
+    end = date.today()
+    for label, days in (("LAST 12 MONTHS", 365), ("LAST 90 DAYS", 90)):
+        try:
+            report = woo._req("GET", "reports/sales", params={"date_min": str(end - timedelta(days=days)), "date_max": str(end)})
+            r = report[0] if isinstance(report, list) and report else {}
+            orders, items = int(r.get("total_orders") or 0), int(r.get("total_items") or 0)
+            total = float(r.get("total_sales") or 0)
+            print(f"ORDERS {label}: orders={orders} items={items} sales={total:.0f} shipping charged={float(r.get('total_shipping') or 0):.0f} "
+                  f"refunds={float(r.get('total_refunds') or 0):.0f} discounts={float(r.get('total_discount') or 0):.0f}"
+                  + (f" | average order ${total / orders:.2f}, {items / orders:.2f} items per order" if orders else ""))
+        except Exception as e:
+            print(f"ORDERS {label}: not available ({e})")
+    try:
+        for zone in woo._req("GET", "shipping/zones"):
+            methods = woo._req("GET", f"shipping/zones/{zone['id']}/methods")
+            shown = []
+            for m in methods:
+                if not m.get("enabled"):
+                    continue
+                s = m.get("settings") or {}
+                cost = (s.get("cost") or {}).get("value", "")
+                free_over = (s.get("min_amount") or {}).get("value", "")
+                shown.append(f"{m.get('method_id')}" + (f" cost {cost}" if cost else "") + (f" free over {free_over}" if free_over else ""))
+            print(f"SHIPPING ZONE {zone.get('name')!r}: " + ("; ".join(shown) or "no methods"))
+    except Exception as e:
+        print(f"SHIPPING: not available ({e})")
