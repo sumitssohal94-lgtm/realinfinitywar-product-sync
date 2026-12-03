@@ -45,8 +45,7 @@ OLD_PHRASES = ["Khatima", "+91", "5–10 working", "5-10 working", "as a gift", 
 
 def live_check(link, new_html):
     """Read the page as a shopper sees it: does it show the new text, and is the old text gone?"""
-    r = requests.get(link, timeout=60, headers={"User-Agent": "Mozilla/5.0", "Cache-Control": "no-cache"},
-                     params={"nocache": "1"})
+    r = requests.get(link, timeout=60, headers={"User-Agent": "Mozilla/5.0"})     # exactly as a visitor gets it
     shown = text_of(r.text)
     marker = text_of(new_html)[:60]
     left = [p for p in OLD_PHRASES if p in shown]
@@ -58,11 +57,21 @@ def text_of(rendered):
     return " ".join(html.unescape(plain).split())
 
 
+def clear_cache(site):
+    """Empty WP Super Cache, so shoppers and Google get the new pages instead of saved old copies."""
+    base = site.base.replace("/wp/v2", "")
+    r = requests.post(f"{base}/wp-super-cache/v1/cache", auth=site.auth, json={"all": True}, timeout=60,
+                      headers={"User-Agent": "realinfinitywar-product-sync"})
+    print(f"CACHE: clear asked, answer {r.status_code} {r.text[:150]}")
+
+
 def main():
     cfg = load_config()
     site = Site(env("WC_URL"), cfg["site"]["wp_user"], env("WP_APP_PASSWORD"))
     action = env("SITE_ACTION", required=False) or "check"
     slugs = [s.strip() for s in (env("SITE_PAGES", required=False) or "").split(",") if s.strip()] or cfg["site"]["pages"]
+    if action == "verify":
+        clear_cache(site)
     for slug in slugs:
         page = site.page(slug)
         if not page:
