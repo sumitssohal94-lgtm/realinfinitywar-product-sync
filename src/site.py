@@ -110,6 +110,38 @@ def footer(site):
         print(f"MENUS: {e}")
 
 
+FOOTER_LINE = ("Real Infinity War is operated by RIW · 210 Cameron Ave, North York, ON M2N 1E7, Canada · "
+               '<a href="mailto:realinfinitywar@gmail.com">realinfinitywar@gmail.com</a>')
+
+
+def footer_fix(site):
+    """Drop the Careers link from the footer's Company menu and add the 'operated by' line under the
+    store name in the footer."""
+    for m in site._req("GET", "menus", params={"context": "edit", "per_page": 100}):
+        if m["name"] != "Company":
+            continue
+        for item in site._req("GET", "menu-items", params={"menus": m["id"], "per_page": 100, "context": "edit"}):
+            title = text_of((item.get("title") or {}).get("rendered") or (item.get("title") or {}).get("raw") or "")
+            if title.lower() == "careers":
+                site._req("DELETE", f"menu-items/{item['id']}", params={"force": "true"})
+                print(f"FOOTER: removed the Careers link from the {m['name']!r} menu")
+    widget = site._req("GET", "widgets/text-3", params={"context": "edit"})
+    raw = dict((widget.get("instance") or {}).get("raw") or {})
+    if "operated by RIW" in raw.get("text", ""):
+        print("FOOTER: the 'operated by' line is already there")
+    else:
+        raw["text"] = (raw.get("text") or "").rstrip() + f"\n<p style=\"font-size:12px\">{FOOTER_LINE}</p>"
+        raw["filter"] = True
+        print(f"FOOTER: old store-name block was {json.dumps((widget.get('instance') or {}).get('raw'))[:400]}")
+        site._req("POST", "widgets/text-3", json={"instance": {"raw": raw}})
+        print("FOOTER: added the 'operated by RIW' line under the store name")
+    clear_cache(site)
+    r = requests.get(site.base.replace("/wp-json/wp/v2", "/"), timeout=60, headers={"User-Agent": "Mozilla/5.0"})
+    shown = text_of(r.text)
+    print(f"FOOTER LIVE: operated-by line showing: {'operated by RIW' in shown}; "
+          f"careers link left: {'/company/careers' in r.text}")
+
+
 def clear_cache(site):
     """Empty WP Super Cache, so shoppers and Google get the new pages instead of saved old copies."""
     base = site.base.replace("/wp/v2", "")
@@ -125,6 +157,8 @@ def main():
     slugs = [s.strip() for s in (env("SITE_PAGES", required=False) or "").split(",") if s.strip()] or cfg["site"]["pages"]
     if action == "footer":
         return footer(site)
+    if action == "footer-fix":
+        return footer_fix(site)
     if action == "verify":
         clear_cache(site)
     for slug in slugs:
