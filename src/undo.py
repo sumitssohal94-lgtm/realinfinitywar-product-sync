@@ -11,20 +11,34 @@ from .util import env
 from .woo import Woo
 
 
+def _day(text):
+    """2026-12-03, 12/3/2026 and 3/12/2026-style dates as (year, {month, day}) so the format doesn't matter."""
+    nums = [int(x) for x in re.findall(r"\d+", text or "")]
+    if len(nums) != 3:
+        return None
+    year = next((x for x in nums if x > 31), None)
+    rest = sorted(x for x in nums if x != year)
+    return (year, tuple(rest))
+
+
 def main():
     sheet = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
     woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
     found = env("UNDO_FOUND")
     keep = {k.strip() for k in (env("UNDO_KEEP", required=False) or "").split(",") if k.strip()}
     apply = bool(env("UNDO_APPLY", required=False))
-    picked = []
+    picked, dates = [], {}
+    want = _day(found)
     for n, row in sheet.rows():
-        if not row["Status"].upper().startswith("UPLOADED") or row["Found"] != found:
+        if row["Status"].upper().startswith("UPLOADED"):
+            dates[row["Found"]] = dates.get(row["Found"], 0) + 1
+        if not row["Status"].upper().startswith("UPLOADED") or _day(row["Found"]) != want:
             continue
         m = re.search(r"post=(\d+)", row["Store link"])
         if not m or m.group(1) in keep:
             continue
         picked.append((n, m.group(1), row["Title"]))
+    print(f"Uploaded rows by Found date: {dates}")
     print(f"{len(picked)} uploaded rows found on {found} (keeping {sorted(keep)})")
     done = 0
     for n, pid, title in picked:
