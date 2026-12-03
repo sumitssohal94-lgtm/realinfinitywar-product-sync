@@ -70,12 +70,14 @@ SUPPLIER TITLE (messy; use it for facts only): {title}
 VARIANTS: {variants}
 SUPPLIER SPECS: {specs}
 WHAT THE PHOTOS SHOW: {facts}
+CHARACTERS SEEN IN THE PHOTOS: {characters}
 
 PHOTOS TO CAPTION:
 {photos}
 
 RULES
 - Use only facts given above. Never invent materials, sizes or features.
+- When characters were seen in the photos, the title and SEO title name the main one the way fans search for it (for example "Spider-Man Keychain", not "Spider Keychain").
 - Never write "official", "licensed" or "authentic". No shipping, delivery, price or discount claims. Never mention the supplier or marketplace.
 - Natural American English. No ALL CAPS, no keyword stuffing, no seller jargon ("2026 new hot sale").
 - Pick ONE focus keyword: the 2-4 word phrase a shopper would type into Google to find exactly this product. Use it in the title, SEO title, meta description, slug, first sentence of the description and the first photo caption. Elsewhere use natural variations.
@@ -344,6 +346,7 @@ def write_seo(api_key, cfg, title, variants, specs, vision, photos):
         store=_store(cfg), product_type=vision["product_type"] or "product", title=title,
         variants=variants or "none", specs="; ".join(f"{n}: {v}" for n, v in specs) or "none",
         facts="; ".join(vision["visible_facts"]) or "none", photos=listing or "none",
+        characters=", ".join(vision.get("characters") or []) or "none recognised",
         title_max=seo_cfg["title_max"], meta_max=seo_cfg["meta_description_max"],
     )
     raw = _ask_json(api_key, cfg["ai"]["copy_model"], [{"type": "text", "text": prompt}], think=False)

@@ -32,9 +32,9 @@ search:
 
 filters:
   min_orders: 100
-  min_rating: 4.5            # out of 5
+  min_rating: 4.3            # out of 5
   cost_min: 1.00             # AliExpress price, before shipping (USD)
-  cost_max: 60.00
+  cost_max: 150.00
   max_delivery_days: 25
   store_whitelist: []        # AliExpress store IDs to allow; empty = any store
   store_blacklist: []        # AliExpress store IDs to never use
@@ -74,7 +74,7 @@ variants:
   preferred_ship_from: ["China", "CN"]      # which warehouse to use when there's a choice
 
 upload:
-  status: draft              # draft = you press Publish in WooCommerce; publish = live immediately
+  status: publish            # draft = you press Publish in WooCommerce; publish = live immediately
 
 review:
   # false = you tick Approve in the sheet. true = products that pass every
@@ -93,7 +93,7 @@ categories:
   # one category per top-level branch (Men, Women, Kids, Collectibles).
   max_per_product: 3
   never_use: [Exclusive, Fresh Arrivals, I Love You 3000]   # the AI never picks these
-  always_add: []             # put every uploaded product here too, e.g. [Fresh Arrivals]
+  always_add: [Fresh Arrivals]   # every uploaded product also goes here
 
 duplicates:
   # A find is always skipped when one of its photos is the same picture as a
