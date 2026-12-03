@@ -10,15 +10,14 @@ Env: CATALOGUE_COUNT (default 50), CATALOGUE_SKIP (start after this many, defaul
 import re
 from concurrent.futures import ThreadPoolExecutor
 
-from . import photos
-from .aliexpress import AliExpress, parse_freight, parse_product, pick_shipping, select_skus
+from . import ai, photos
+from .aliexpress import AliExpress, parse_search, parse_freight, parse_product, pick_shipping, select_skus
 from .auth import ensure_token
 from .dedupe import SAME_PICTURE
 from .pricing import price_for
 from .util import env, load_config, to_float
 from .woo import Woo
 
-CLOSE = (40.0, 16.0)          # looks alike but not the same picture: worth a look by you
 NOISE = {"the", "and", "with", "for", "of", "a", "an", "in", "on", "to", "by", "new", "style", "unisex",
          "men", "mens", "women", "womens", "kids", "boys", "girls", "size", "sizes", "inspired"}
 HEADERS = ["Decision", "Verdict", "Store photo", "Product", "Store price", "AliExpress photo", "AliExpress",
@@ -62,38 +61,78 @@ def compare(mine, theirs):
     return photos.closest_look(mine["tiny"], theirs["tiny"])
 
 
-def find_on_aliexpress(ae, store, product):
+MATCH_PROMPT = """A store sells the product in photo S ("{name}"). Below are {count} AliExpress listings, numbered,
+each with its title and main photo. Which one sells the SAME product: same item type, same design or
+print, same character art? Different photo angles, backgrounds or watermarks don't matter; a different
+print, character pose, colourway or item type does.
+
+Reply with JSON only: {{"same_as": <listing number, or 0 if none>, "sure": true/false, "why": "<one short sentence>"}}
+
+Listings:
+{listings}"""
+
+
+def ask_ai(cfg, name, store_img, candidates):
+    """candidates: [(pid, title, img)]. Returns (index or None, sure, why)."""
+    content = [{"type": "text", "text": MATCH_PROMPT.format(
+        name=name, count=len(candidates),
+        listings="\n".join(f"{n}. {title[:110]}" for n, (_, title, _) in enumerate(candidates, 1)))},
+        {"type": "text", "text": "Photo S (the store's product):"},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": ai._jpeg(store_img, 500)}}]
+    for n, (_, _, img) in enumerate(candidates, 1):
+        content += [{"type": "text", "text": f"Listing {n}:"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": ai._jpeg(img, 350)}}]
+    raw = ai._ask_json(env("ANTHROPIC_API_KEY"), cfg["ai"]["vision_model"], content, max_tokens=2000)
+    try:
+        number = int(raw.get("same_as") or 0)
+    except (TypeError, ValueError):
+        number = 0
+    why = str(raw.get("why") or "")[:140]
+    if not 1 <= number <= len(candidates):
+        return None, False, why
+    return number - 1, raw.get("sure") is True, why
+
+
+def find_on_aliexpress(ae, cfg, product, shortlist=8):
+    """(match or None, note). match: {"pid", "url", "how", "worst", "avg"}; how is "Same picture",
+    "Same item (AI)" or "Looks alike (AI)"."""
+    store = cfg["store"]
     images = [i.get("src") for i in product.get("images") or [] if i.get("src")][:2]
-    mine = [look(img) for img in (photos.store_photo(u) for u in images) if img is not None]
-    if not mine:
+    store_imgs = [img for img in (photos.store_photo(u) for u in images) if img is not None]
+    if not store_imgs:
         return None, "store photo could not be read"
-    best = None
+    mine = [look(img) for img in store_imgs]
+    found = {}
     for q in queries(product.get("name")):
         raw = ae.text_search(q, store["ship_to_country"], store["currency"], 1, 20)
-        pics = result_photos(raw)
-        if not pics:
-            continue
-
-        def score(item):
-            pid, url = item
-            img = photos.download(url)
-            if img is None:
-                return None
-            theirs = look(img)
-            worst, avg = min(compare(m, theirs) for m in mine)
-            return (worst, avg, pid, url)
-
-        with ThreadPoolExecutor(6) as pool:
-            scored = [s for s in pool.map(score, pics.items()) if s]
-        if scored:
-            top = min(scored)
-            if best is None or top < best:
-                best = top
-        if best and best[0] <= SAME_PICTURE[0] and best[1] <= SAME_PICTURE[1]:
-            break
-    if not best:
+        titles = {r["product_id"]: r["title"] for r in parse_search(raw)}
+        for pid, url in result_photos(raw).items():
+            found.setdefault(pid, (url, titles.get(pid, "")))
+    if not found:
         return None, "no search results with photos"
-    return best, ""
+
+    def score(item):
+        pid, (url, title) = item
+        img = photos.download(url)
+        if img is None:
+            return None
+        theirs = look(img)
+        worst, avg = min(compare(m, theirs) for m in mine)
+        return (worst, avg, pid, url, title, img)
+
+    with ThreadPoolExecutor(8) as pool:
+        scored = sorted((s for s in pool.map(score, found.items()) if s), key=lambda s: (s[1], s[0]))
+    if not scored:
+        return None, "search result photos could not be read"
+    worst, avg, pid, url, title, _ = min(scored, key=lambda s: (s[0], s[1]))
+    if worst <= SAME_PICTURE[0] and avg <= SAME_PICTURE[1]:
+        return {"pid": pid, "url": url, "how": "Same picture", "worst": worst, "avg": avg}, ""
+    top = scored[:shortlist]
+    index, sure, why = ask_ai(cfg, product.get("name", ""), store_imgs[0], [(s[2], s[4], s[5]) for s in top])
+    if index is None:
+        return None, f"AI: none of {len(top)} closest listings is the same item ({why})"
+    w, a, pid, url, _, _ = top[index]
+    return {"pid": pid, "url": url, "how": "Same item (AI)" if sure else "Looks alike (AI)", "worst": w, "avg": a}, why
 
 
 def cost_today(ae, cfg, pid):
@@ -154,32 +193,26 @@ def main():
         row = {"Decision": "", "Product": f'=HYPERLINK("{product["permalink"]}","{name[:90].replace(chr(34), "")}")',
                "Store photo": image_cell(store_pic), "Store price": price, "Store ID": product["id"]}
         try:
-            best, why = find_on_aliexpress(ae, cfg["store"], product)
-            if not best:
+            match, why = find_on_aliexpress(ae, cfg, product)
+            if not match:
                 row.update(Verdict="Not found", Notes=why)
             else:
-                worst, avg, pid, url = best
-                same = worst <= SAME_PICTURE[0] and avg <= SAME_PICTURE[1]
-                close = worst <= CLOSE[0] and avg <= CLOSE[1]
+                pid, url = match["pid"], match["url"]
+                sure = match["how"] != "Looks alike (AI)"
                 row.update({"AliExpress photo": image_cell(url), "AliExpress ID": pid,
                             "AliExpress": f'=HYPERLINK("https://www.aliexpress.com/item/{pid}.html","Open")',
-                            "Match": f"{'Same picture' if same else 'Looks alike' if close else 'Different'} ({worst:.0f}/{avg:.0f})"})
-                if not (same or close):
-                    row.update(Verdict="Not found", Notes="closest search result is a different picture")
+                            "Match": match["how"]})
+                got, problem, _ = cost_today(ae, cfg, pid)
+                if not got:
+                    row.update(Verdict="Not found" if sure else "Check", Notes=problem)
                 else:
-                    got, problem, _ = cost_today(ae, cfg, pid)
-                    if not got:
-                        row.update(Verdict="Not found" if same else "Check", Notes=problem)
-                    else:
-                        cost, ship = got
-                        verdict, margin, suggested = judge(cfg, price, cost, ship)
-                        if not same:
-                            verdict, note = "Check", "looks alike but not the same photo: confirm it is the same item"
-                        else:
-                            note = ""
-                        row.update({"Verdict": verdict, "Cost + ship": round(cost + ship, 2),
-                                    "Margin now": f"{margin:.0%}", "Notes": note,
-                                    "Suggested price": suggested if verdict == "Reprice" else ""})
+                    cost, ship = got
+                    verdict, margin, suggested = judge(cfg, price, cost, ship)
+                    if not sure:
+                        verdict = "Check"
+                    row.update({"Verdict": verdict, "Cost + ship": round(cost + ship, 2),
+                                "Margin now": f"{margin:.0%}", "Notes": why if not sure else "",
+                                "Suggested price": suggested if verdict == "Reprice" else ""})
         except Exception as e:
             row.update(Verdict="Error", Notes=str(e)[:150])
         tally[row["Verdict"]] = tally.get(row["Verdict"], 0) + 1
