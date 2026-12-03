@@ -55,7 +55,8 @@ pricing:
     - {max_base: 15,   multiplier: 2.2, add: 0}
     - {max_base: 30,   multiplier: 2.0, add: 0}
     - {max_base: 50,   multiplier: 1.9, add: 0}
-    - {max_base: 100,  multiplier: 1.8, add: 0}
+    - {max_base: 75,   multiplier: 1.8, add: 0}
+    - {max_base: 100,  multiplier: 1.7, add: 0}
     - {max_base: 9999, multiplier: 1.5, add: 0}
   min_margin: 0.30           # safety net: price is never below base / (1 - 0.30)
   min_price: 11.99           # nothing sells for less than this
