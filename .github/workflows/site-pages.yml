@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "check = read the pages; apply = replace them with the text in site/pages/; verify = check what shoppers see"
+        description: "check = read; apply = replace with site/pages/ text; amend = small fixes (Terms, Privacy); unpublish; verify = what shoppers see"
         type: choice
-        options: [check, apply, verify]
+        options: [check, apply, verify, amend, unpublish]
         default: check
       pages:
         description: "Page slugs, comma-separated (empty = all listed in config.yaml)"

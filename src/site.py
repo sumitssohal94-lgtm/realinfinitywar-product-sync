@@ -57,6 +57,41 @@ def text_of(rendered):
     return " ".join(html.unescape(plain).split())
 
 
+# Small, exact changes to longer pages (Terms, Privacy) that keep the rest of their text.
+OPERATOR = ("RIW, a business registered in Ontario, Canada, trading as Real Infinity War. "
+            "Address: 210 Cameron Ave, North York, ON M2N 1E7, Canada. "
+            'Email: <a href="mailto:realinfinitywar@gmail.com">realinfinitywar@gmail.com</a>')
+AMEND = {
+    "terms-of-service": [
+        ("prepend", "<h3>Who we are</h3>\n<p>This website is operated by " + OPERATOR + "</p>\n"),
+        ("regex", r"operated by Realinfinitywar\.com", "operated by RIW, trading as Real Infinity War"),
+        ("regex", r"To view our Privacy Policy\.?",
+         'Please see our <a href="/customer-service/privacy-policy/">Privacy Policy</a>.'),
+        ("regex", r"\s*\((?i:if applicable)\)", ""),
+        ("append", "\n<h3>Governing law</h3>\n<p>These Terms are governed by the laws of the Province of Ontario "
+                   "and the federal laws of Canada that apply there.</p>"),
+    ],
+    "privacy-policy": [
+        ("prepend", "<p>This store is operated by RIW, trading as Real Infinity War, 210 Cameron Ave, North York, "
+                    "ON M2N 1E7, Canada. For privacy questions, email "
+                    '<a href="mailto:realinfinitywar@gmail.com">realinfinitywar@gmail.com</a>.</p>\n'),
+    ],
+}
+
+
+def amend(raw, rules):
+    """Apply the changes; safe to run twice (a section already added isn't added again)."""
+    out = raw.replace("support@realinfinitywar.com", "realinfinitywar@gmail.com")
+    for kind, a, *b in rules:
+        if kind == "prepend" and text_of(a)[:40] not in text_of(out):
+            out = a + out
+        elif kind == "append" and text_of(a)[:40] not in text_of(out):
+            out = out + a
+        elif kind == "regex":
+            out = re.sub(a, b[0], out)
+    return out
+
+
 def clear_cache(site):
     """Empty WP Super Cache, so shoppers and Google get the new pages instead of saved old copies."""
     base = site.base.replace("/wp/v2", "")
@@ -81,6 +116,22 @@ def main():
         builder = "WPBakery" if "[vc_" in raw else "Elementor" if "elementor" in json.dumps(page.get("meta", {})).lower() else "blocks/HTML"
         print(f"PAGE {slug}: id {page['id']}, {page['status']}, modified {page['modified']}, {builder}, "
               f"{len(raw)} chars | {text_of(page['content']['rendered'])[:400]}")
+        if action == "amend" and slug in AMEND:
+            changed = amend(raw, AMEND[slug])
+            if changed == raw:
+                print(f"  {slug}: nothing to change")
+                continue
+            print(f"  OLD CONTENT OF {slug} (kept in WordPress revisions too):\n{raw}\n  END OLD CONTENT")
+            site.update(page["id"], changed, leave_elementor=builder == "Elementor")
+            shows, left = live_check(page["link"] + "?nocache=1", AMEND[slug][0][1])
+            print(f"  LIVE {slug}: new section showing: {shows}; old text still showing: {left or 'none'}")
+        if action == "unpublish":
+            site._req("POST", f"pages/{page['id']}", json={"status": "draft"})
+            print(f"  {slug}: unpublished (now a draft; publish it again from Pages to undo)")
+            for item in site._req("GET", "menu-items", params={"per_page": 100, "context": "edit"}):
+                if item.get("url", "").rstrip("/").endswith(page["link"].rstrip("/").split("realinfinitywar.com")[-1]):
+                    site._req("DELETE", f"menu-items/{item['id']}", params={"force": "true"})
+                    print(f"  removed the menu link {item['title'].get('rendered', '')!r} (menu {item.get('menus')})")
         if action == "apply":
             new = PAGES_DIR / f"{slug}.html"
             if not new.exists():
