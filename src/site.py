@@ -58,13 +58,15 @@ def text_of(rendered):
 
 
 # Small, exact changes to longer pages (Terms, Privacy) that keep the rest of their text.
-OPERATOR = ("RIW, a business registered in Ontario, Canada, trading as Real Infinity War. "
+OPERATOR = ("RIW Inc., a Canadian corporation trading as Real Infinity War. "
             "Address: 210 Cameron Ave, North York, ON M2N 1E7, Canada. "
             'Email: <a href="mailto:realinfinitywar@gmail.com">realinfinitywar@gmail.com</a>')
 AMEND = {
     "terms-of-service": [
         ("prepend", "<h3>Who we are</h3>\n<p>This website is operated by " + OPERATOR + "</p>\n"),
-        ("regex", r"operated by Realinfinitywar\.com", "operated by RIW, trading as Real Infinity War"),
+        ("regex", r"operated by Realinfinitywar\.com", "operated by RIW Inc., trading as Real Infinity War"),
+        ("regex", r"operated by RIW, a business registered in Ontario, Canada,", "operated by RIW Inc., a Canadian corporation"),
+        ("regex", r"operated by RIW, trading as", "operated by RIW Inc., trading as"),
         ("regex", r"To view our Privacy Policy\.?",
          'Please see our <a href="/customer-service/privacy-policy/">Privacy Policy</a>.'),
         ("regex", r"\s*\((?i:if applicable)\)", ""),
@@ -72,7 +74,8 @@ AMEND = {
                    "and the federal laws of Canada that apply there.</p>"),
     ],
     "privacy-policy": [
-        ("prepend", "<p>This store is operated by RIW, trading as Real Infinity War, 210 Cameron Ave, North York, "
+        ("regex", r"operated by RIW, trading as", "operated by RIW Inc., trading as"),
+        ("prepend", "<p>This store is operated by RIW Inc., trading as Real Infinity War, 210 Cameron Ave, North York, "
                     "ON M2N 1E7, Canada. For privacy questions, email "
                     '<a href="mailto:realinfinitywar@gmail.com">realinfinitywar@gmail.com</a>.</p>\n'),
     ],
@@ -177,7 +180,7 @@ def main():
                 continue
             print(f"  OLD CONTENT OF {slug} (kept in WordPress revisions too):\n{raw}\n  END OLD CONTENT")
             site.update(page["id"], changed, leave_elementor=builder == "Elementor")
-            shows, left = live_check(page["link"] + "?nocache=1", AMEND[slug][0][1])
+            shows, left = live_check(page["link"] + "?nocache=1", next(r[1] for r in AMEND[slug] if r[0] == "prepend"))
             print(f"  LIVE {slug}: new section showing: {shows}; old text still showing: {left or 'none'}")
         if action == "unpublish":
             site._req("POST", f"pages/{page['id']}", json={"status": "draft"})
