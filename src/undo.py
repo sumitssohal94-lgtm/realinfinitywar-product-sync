@@ -29,7 +29,11 @@ def main():
     apply = bool(env("UNDO_APPLY", required=False))
     picked, dates = [], {}
     want = _day(found)
+    from .sheet import COL
+    formulas = sheet.review.get_all_values(value_render_option="FORMULA")
+    links = {i: (r[COL["Store link"] - 1] if len(r) >= COL["Store link"] else "") for i, r in enumerate(formulas[1:], start=2)}
     for n, row in sheet.rows():
+        row = {**row, "Store link": links.get(n, "")}
         if row["Status"].upper().startswith("UPLOADED"):
             dates[row["Found"]] = dates.get(row["Found"], 0) + 1
         if not row["Status"].upper().startswith("UPLOADED") or _day(row["Found"]) != want:
