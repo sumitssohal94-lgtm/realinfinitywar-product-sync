@@ -125,21 +125,21 @@ def footer_fix(site):
             if title.lower() == "careers":
                 site._req("DELETE", f"menu-items/{item['id']}", params={"force": "true"})
                 print(f"FOOTER: removed the Careers link from the {m['name']!r} menu")
+    # The visible footer is an Elementor template (edited in the browser). The old widget footer
+    # isn't shown, so it is left as it was: undo the line added there earlier, if it is there.
     widget = site._req("GET", "widgets/text-3", params={"context": "edit"})
     raw = dict((widget.get("instance") or {}).get("raw") or {})
-    if "operated by RIW" in raw.get("text", ""):
-        print("FOOTER: the 'operated by' line is already there")
-    else:
-        raw["text"] = (raw.get("text") or "").rstrip() + f"\n<p style=\"font-size:12px\">{FOOTER_LINE}</p>"
-        raw["filter"] = True
-        print(f"FOOTER: old store-name block was {json.dumps((widget.get('instance') or {}).get('raw'))[:400]}")
+    added = f"\n<p style=\"font-size:12px\">{FOOTER_LINE}</p>"
+    if added in raw.get("text", ""):
+        raw["text"] = raw["text"].replace(added, "")
         site._req("POST", "widgets/text-3", json={"instance": {"raw": raw}})
-        print("FOOTER: added the 'operated by RIW' line under the store name")
+        print("FOOTER: removed the line added earlier to the hidden widget footer")
     clear_cache(site)
     r = requests.get(site.base.replace("/wp-json/wp/v2", "/"), timeout=60, headers={"User-Agent": "Mozilla/5.0"})
     shown = text_of(r.text)
     print(f"FOOTER LIVE: operated-by line showing: {'operated by RIW' in shown}; "
-          f"careers link left: {'/company/careers' in r.text}")
+          f"careers link left: {'/company/careers' in r.text}; copyright: "
+          f"{shown[shown.find('© 2026'):shown.find('© 2026') + 170] if '© 2026' in shown else 'not found'}")
 
 
 def clear_cache(site):
