@@ -283,7 +283,7 @@ class Merchant:
         errors.extend(r for r in first if r)
         if len(errors) == len(first) and first:
             return errors + [(i["offer_id"], "not sent") for i in items[5:]]
-        with ThreadPoolExecutor(max_workers=8) as pool:
+        with ThreadPoolExecutor(max_workers=16) as pool:
             for result in pool.map(send, items[5:]):
                 if result:
                     errors.append(result)
