@@ -273,14 +273,18 @@ class Merchant:
 
         def send(item):
             try:
-                self.inputs.insert_product_input(parent=self.account, data_source=source,
-                                                 product_input=self.to_input(item))
+                self.inputs.insert_product_input(request=self.mp.InsertProductInputRequest(
+                    parent=self.account, data_source=source, product_input=self.to_input(item)))
                 return None
             except Exception as e:
                 return (item["offer_id"], str(e)[:300])
 
+        first = [send(i) for i in items[:5]]            # stop early if Google refuses everything
+        errors.extend(r for r in first if r)
+        if len(errors) == len(first) and first:
+            return errors + [(i["offer_id"], "not sent") for i in items[5:]]
         with ThreadPoolExecutor(max_workers=8) as pool:
-            for result in pool.map(send, items):
+            for result in pool.map(send, items[5:]):
                 if result:
                     errors.append(result)
         return errors
@@ -288,12 +292,12 @@ class Merchant:
     def remove_stale(self, keep, source):
         """Delete items this system sent earlier whose product is gone, hidden or changed options."""
         gone = []
-        for product in self.products.list_products(parent=self.account, page_size=1000):
+        for product in self.products.list_products(request=self.mp.ListProductsRequest(parent=self.account, page_size=1000)):
             if product.data_source != source or product.offer_id in keep:
                 continue
             name = f"{self.account}/productInputs/{product.name.split('/')[-1]}"
             try:
-                self.inputs.delete_product_input(name=name, data_source=source)
+                self.inputs.delete_product_input(request=self.mp.DeleteProductInputRequest(name=name, data_source=source))
                 gone.append(product.offer_id)
             except Exception as e:
                 print(f"Could not remove {product.offer_id}: {str(e)[:200]}")
@@ -303,7 +307,7 @@ class Merchant:
         """The most common item issues Google reports right now."""
         from collections import Counter
         issues, total, shown = Counter(), 0, Counter()
-        for product in self.products.list_products(parent=self.account, page_size=1000):
+        for product in self.products.list_products(request=self.mp.ListProductsRequest(parent=self.account, page_size=1000)):
             total += 1
             status = product.product_status
             for dest in status.destination_statuses:
