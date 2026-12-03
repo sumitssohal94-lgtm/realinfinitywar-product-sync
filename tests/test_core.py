@@ -196,7 +196,7 @@ def test_build_variable_product_with_seo():
     meta = {m["key"]: m["value"] for m in payload["meta_data"]}
     assert meta["_yoast_wpseo_title"] == SEO["seo_title"] and meta["_yoast_wpseo_focuskw"] == "hero logo tee"
     assert meta["_yoast_wpseo_metadesc"] == SEO["meta_description"]
-    assert {v["regular_price"] for v in variations} == {"15.99", "17.99"}  # (5+1)*2.5 -> 15.99; (6+1)*2.5 -> 17.99
+    assert {v["regular_price"] for v in variations} == {"17.99", "19.99"}  # 6*2.2+4 -> 17.99; 7*2.2+4 -> 19.99
 
 
 def test_build_simple_product_and_sheet_edits():
@@ -679,7 +679,7 @@ def test_evaluate_lists_a_new_find_and_stops_at_duplicates(monkeypatch):
 
     mem = memory()
     row = evaluate(mem)
-    assert row["Price"] == 17.99 and row["Reject"] == "FALSE" and row["Status"] == "NEW"       # (5 + 2) x 2.5 -> 17.99
+    assert row["Price"] == 19.99 and row["Reject"] == "FALSE" and row["Status"] == "NEW"       # (5 + 2) x 2.2 + 4 -> 19.99
     assert row["Similar in store"] == '=HYPERLINK("https://x/p/1/","Looks like one you have")' and shown == [["Spiderman Tee"]]
     data = json.loads(row["Data"])
     assert [u for u, _ in data["photos"]] == list(find) and all(len(marks) == 80 for _, marks in data["photos"])
