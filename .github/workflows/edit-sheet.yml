@@ -1,0 +1,28 @@
+name: Edit the review sheet
+on:
+  workflow_dispatch:
+    inputs:
+      edits:
+        description: 'Changes, e.g. {"2": {"Reject": "TRUE"}, "3": {"Price": "16.99"}}'
+        required: true
+      expect:
+        description: 'Safety check: the AliExpress product each row must hold, e.g. {"2": "1005..."}'
+        required: false
+        default: "{}"
+jobs:
+  edit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m src.edit
+        env:
+          SHEET_EDITS: ${{ inputs.edits }}
+          SHEET_EXPECT: ${{ inputs.expect }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SHEET_ID: ${{ vars.SHEET_ID }}

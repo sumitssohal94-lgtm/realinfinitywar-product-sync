@@ -1,0 +1,34 @@
+"""Change cells in the Review tab from chat: SHEET_EDITS='{"2": {"Reject": "TRUE"}, "3": {"Price": "16.99"}}'.
+
+Each row is identified by its row number and, to be safe, the product it must hold
+(SHEET_EXPECT='{"2": "1005012801359229"}'): a row that holds something else is left alone."""
+import json
+
+from .sheet import COL, Sheet
+from .util import env
+
+
+def main():
+    edits = json.loads(env("SHEET_EDITS"))
+    expect = json.loads(env("SHEET_EXPECT", required=False) or "{}")
+    sheet = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
+    rows = dict(sheet.rows())
+    done = []
+    for n, fields in edits.items():
+        n = int(n)
+        unknown = [c for c in fields if c not in COL]
+        if unknown:
+            raise SystemExit(f"Row {n}: no such column {unknown}")
+        holds = (rows.get(n) or {}).get("Product ID", "").lstrip("'")
+        if str(n) in expect and holds != expect[str(n)]:
+            print(f"Row {n} holds {holds or 'nothing'}, not {expect[str(n)]}: left alone")
+            continue
+        sheet.set(n, fields)
+        done.append(f"row {n}: " + ", ".join(f"{k} = {v}" for k, v in fields.items()))
+        print("Changed " + done[-1])
+    if done:
+        sheet.log("edit", "Changed by Claude on your request: " + "; ".join(done))
+
+
+if __name__ == "__main__":
+    main()
