@@ -5,7 +5,7 @@ on:
       action:
         description: "check = read; apply = replace with site/pages/ text; amend = small fixes (Terms, Privacy); unpublish; verify = what shoppers see"
         type: choice
-        options: [check, apply, verify, amend, unpublish]
+        options: [check, apply, verify, amend, unpublish, footer]
         default: check
       pages:
         description: "Page slugs, comma-separated (empty = all listed in config.yaml)"

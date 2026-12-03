@@ -92,6 +92,24 @@ def amend(raw, rules):
     return out
 
 
+def footer(site):
+    """Show where the footer's links and text live (widgets or menus)."""
+    try:
+        for w in site._req("GET", "widgets", params={"context": "edit", "per_page": 100}):
+            raw = json.dumps(w.get("instance") or {}) + (w.get("rendered") or "")
+            print(f"WIDGET {w['id']} type={w.get('id_base')} area={w.get('sidebar')} careers={'careers' in raw.lower()} "
+                  f"| {text_of(w.get('rendered') or '')[:160]}")
+    except RuntimeError as e:
+        print(f"WIDGETS: {e}")
+    try:
+        for m in site._req("GET", "menus", params={"context": "edit", "per_page": 100}):
+            items = site._req("GET", "menu-items", params={"menus": m["id"], "per_page": 100, "context": "edit"})
+            print(f"MENU {m['id']} {m['name']!r} locations={m.get('locations')} items={len(items)} careers="
+                  + str([i['id'] for i in items if 'careers' in (i.get('url') or '').lower()]))
+    except RuntimeError as e:
+        print(f"MENUS: {e}")
+
+
 def clear_cache(site):
     """Empty WP Super Cache, so shoppers and Google get the new pages instead of saved old copies."""
     base = site.base.replace("/wp/v2", "")
@@ -105,6 +123,8 @@ def main():
     site = Site(env("WC_URL"), cfg["site"]["wp_user"], env("WP_APP_PASSWORD"))
     action = env("SITE_ACTION", required=False) or "check"
     slugs = [s.strip() for s in (env("SITE_PAGES", required=False) or "").split(",") if s.strip()] or cfg["site"]["pages"]
+    if action == "footer":
+        return footer(site)
     if action == "verify":
         clear_cache(site)
     for slug in slugs:
