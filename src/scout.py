@@ -12,6 +12,7 @@ from .aliexpress import (AliExpress, parse_freight, parse_product, parse_search,
 from .auth import ensure_token
 from .catalog import Catalog, term_name
 from .dedupe import PER_FIND, Memory, history_line
+from .ids import product_code
 from .pricing import margin, price_for
 from .sheet import DrySheet, Sheet
 from .util import dump_debug, env, load_config, shape, sheet_text, to_float
@@ -51,7 +52,9 @@ def run_settings(cfg):
     return {"queries": queries, "rows": rows, "candidates": candidates, "pages": pages}
 
 
-def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_listings):
+def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_listings, only_design=None):
+    """The rows a listing gives: one, or one per design when it holds several prints.
+    only_design: the option values of the one design to re-check (a refresh)."""
     f, store = cfg["filters"], cfg["store"]
     pid = candidate["product_id"]
     raw = ae.product_get(pid, store["ship_to_country"], store["currency"], store["language"])
@@ -112,21 +115,65 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
         fastest = min((o["days"] for o in options if o["days"]), default=None)
         raise Skip("no shipping within delivery limit", f"fastest takes {fastest:.0f} days" if fastest else "")
 
+    # One listing may hold several designs (prints); each becomes its own product.
+    split = cfg.get("designs") or {}
+    attribute, groups = (None, [])
+    if split.get("split", True):
+        attribute, groups = ai.find_designs(api_key, cfg, p["title"], skus)
+    if attribute:
+        groups = groups[: split.get("max_per_listing", 12)]
+        print(f"  {len(groups)} designs in this listing ({attribute}): " + "; ".join(g["name"] for g in groups))
+    designs = [None] if not attribute else [dict(g, attribute=attribute) for g in groups]
+    if only_design is not None:
+        designs = [d for d in designs if (d["values"] if d else []) == list(only_design)] or \
+                  [d for d in designs if d and set(d["values"]) & set(only_design)]
+        if not designs:
+            raise Skip("design no longer offered")
+
+    rows, skipped = [], []
+    for design in designs:
+        dskus = [s for s in skus if not design or any(
+            q["name"] == design["attribute"] and q["value"] in design["values"] for q in s["props"])]
+        if not dskus:
+            continue
+        try:
+            rows.append(_evaluate_design(cfg, p, pid, design, dskus, ship, rating, orders, whitelisted,
+                                         catalog, memory, api_key))
+        except Skip as s:
+            if not design:
+                raise
+            skipped.append(s)
+            print(f"  design {design['name']!r} skipped: {s}" + (f" ({s.detail})" if s.detail else ""))
+    if not rows:
+        raise skipped[0] if skipped else Skip("out of stock")
+    seen_listings.update(fingerprints)
+    return rows
+
+
+def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whitelisted, catalog, memory, api_key):
+    """One product: the whole listing, or one design of it."""
+    f = cfg["filters"]
+    cheapest = min(skus, key=lambda s: s["price"])
     price, _ = price_for(cheapest["price"], ship["fee"], cfg["pricing"])
     base = cheapest["price"] + ship["fee"]
 
-    variant_images = []
+    variant_images, design_images = [], []
     for s in skus:
         for prop in s["props"]:
             if prop["image"] and prop["image"] not in variant_images:
                 variant_images.append(prop["image"])
-    to_check = list(dict.fromkeys(p["images"] + variant_images))[: cfg["ai"]["max_images_per_product"]]
+            if design and prop["name"] == design["attribute"] and prop["image"] and prop["image"] not in design_images:
+                design_images.append(prop["image"])
+    first = design_images if design else []
+    to_check = list(dict.fromkeys(first + p["images"] + variant_images))[: cfg["ai"]["max_images_per_product"]]
     variants = variant_summary(skus)
 
     # Is it something the store already sells, or that you were shown before? Judged on the
     # photos alone, before any AI is paid for.
     loaded = ai.load_photos(to_check)
-    main_photos = [photo for photo in loaded if photo["url"] in set(p["images"][:PER_FIND])]
+    # A split design is judged by its own option photos: the listing's shared photos may show every design.
+    own = set(design_images[:PER_FIND]) if design_images else set(p["images"][:PER_FIND])
+    main_photos = [photo for photo in loaded if photo["url"] in own]
     verdict, match = memory.check(main_photos, own_id=pid)
     if verdict == "store":
         raise Skip("already in your store", f"same picture as {match['name'][:70]!r}", link=match["link"])
@@ -134,13 +181,15 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
         raise Skip("shown to you before", f"same picture as {match['name'][:60]!r}")
 
     # Step 1 (cheap): photos, fit, categories and tags.
-    vision = ai.inspect_photos(api_key, cfg, p["title"], variants, price, catalog, loaded)
+    vision = ai.inspect_photos(api_key, cfg, p["title"], variants, price, catalog, loaded, design)
     if vision["fit_score"] < f["min_fit_score"]:
         raise Skip("low fit score", f"fit {vision['fit_score']}: {vision['fit_reason']}")
     clean = vision["clean_images"]
-    gallery = [u for u in clean if u in p["images"]][: cfg["images"]["max_gallery"]]
+    gallery = [u for u in clean if u in design_images] + [u for u in clean if u in p["images"]]
+    gallery = list(dict.fromkeys(gallery))[: cfg["images"]["max_gallery"]]
     clean_variants = [u for u in clean if u in variant_images and u not in gallery]
-    if len(gallery) + len(clean_variants) < f["min_clean_images"]:
+    needed = (cfg.get("designs") or {}).get("min_photos", 1) if design else f["min_clean_images"]
+    if len(gallery) + len(clean_variants) < needed:
         raise Skip("not enough clean photos", f"{len(clean)} clean of {vision['photos_checked']}")
     if not gallery:
         gallery, clean_variants = clean_variants[:1], clean_variants[1:]
@@ -172,12 +221,13 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
     seo["tags"] = vision["tags"]
 
     data = {
-        "v": 2, "product_id": pid, "shipping": ship["fee"], "ship_method": ship["method"], "ship_days": ship["days"],
+        "v": 3, "product_id": pid,
+        "design": {k: design[k] for k in ("name", "attribute", "values")} if design else None,
+        "mpn": product_code(cfg, pid, design["values"] if design else ()), "shipping": ship["fee"], "ship_method": ship["method"], "ship_days": ship["days"],
         "suggested_price": price, "cost_snapshot": cheapest["price"], "categories": vision["categories"],
         "gallery": gallery, "variant_images": clean_variants, "alts": alts, "seo": seo,
         "photos": [[photo["url"], " ".join(photo["prints"])] for photo in main_photos],
     }
-    seen_listings.update(fingerprints)
     memory.remember(pid, seo["title"], main_photos)
     review = cfg["review"]
     auto = review["auto_approve"] and (whitelisted or not review["auto_approve_whitelist_only"])
@@ -188,6 +238,7 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
         "Status": "NEW",
         "Image": f'=IMAGE("{gallery[0]}")',
         "Title": sheet_text(seo["title"]),
+        "Design": sheet_text(design["name"]) if design else "",
         "Price": price,
         "Cost+Ship": round(base, 2),
         "Margin": f"{margin(price, base):.0%}",
@@ -295,7 +346,7 @@ def run(cfg, sheet):
             break
         print(f"Checking {cand['product_id']} {cand['title'][:60]}")
         try:
-            rows.append(evaluate(ae, cfg, cand, catalog, memory, api_key, n, seen_listings))
+            rows.extend(evaluate(ae, cfg, cand, catalog, memory, api_key, n, seen_listings))
         except Skip as s:
             reasons[str(s)] += 1
             print(f"  skipped: {s} ({s.detail}) {s.link}".rstrip() if s.detail else f"  skipped: {s}")
@@ -326,7 +377,13 @@ def refresh(cfg, sheet, ae, catalog, memory, api_key):
         cand = {"product_id": pid, "title": old["Title"],
                 "rating": to_float(old["Rating"]), "orders": to_float(old["Orders"])}
         try:
-            row = evaluate(ae, cfg, cand, catalog, memory, api_key, i, seen_listings)
+            design = (json.loads(old["Data"] or "{}").get("design") or {}) if old["Data"] else {}
+        except ValueError:
+            design = {}
+        try:
+            found = evaluate(ae, cfg, cand, catalog, memory, api_key, i, seen_listings,
+                             only_design=design.get("values") if design else None)
+            row = found[0]
         except Skip as s:
             if s.temporary:              # couldn't tell this time: leave the row exactly as it is
                 unsure += 1

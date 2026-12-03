@@ -8,7 +8,7 @@ from google.oauth2.service_account import Credentials
 from .util import dump_debug, sheet_text
 
 HEADERS = [
-    "Approve", "Reject", "Status", "Image", "Title", "Price", "Cost+Ship", "Margin", "Fit",
+    "Approve", "Reject", "Status", "Image", "Title", "Design", "Price", "Cost+Ship", "Margin", "Fit",
     "Orders", "Rating", "Store", "Clean photos", "Brand risk", "AI note",
     "SEO title", "Meta description", "Keyword",
     "AliExpress", "Product ID", "Category", "Tags", "Similar in store", "Store link", "Found", "Data",
@@ -304,7 +304,7 @@ class DrySheet:
         for r in rows:
             data = json.loads(r["Data"])
             print("=" * 78)
-            for label in ("Title", "Price", "Cost+Ship", "Margin", "Fit", "Orders", "Rating", "Clean photos",
+            for label in ("Title", "Design", "Price", "Cost+Ship", "Margin", "Fit", "Orders", "Rating", "Clean photos",
                           "Brand risk", "AI note", "Category", "Tags", "Similar in store", "Keyword", "SEO title",
                           "Meta description"):
                 print(f"{label:17}: {str(r.get(label, '')).lstrip(chr(39)).replace(chr(10), ' | ')}")

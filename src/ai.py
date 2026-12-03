@@ -38,13 +38,14 @@ STORE CATEGORIES (copy a whole line exactly):
 TAGS THE STORE ALREADY USES (reuse the exact spelling whenever one applies):
 {store_tags}
 
-The product photos follow, numbered. Judge each photo:
+{design_note}The product photos follow, numbered. Judge each photo:
 - "clean": a plain product photo. A design printed ON the product is fine.
 - "watermark": a store name, URL or logo added on top of the photo
 - "text_overlay": sales text, badges, arrows or callouts added to the photo
 - "size_chart": a size or measurement chart
 - "collage": several unrelated shots or a mosaic
 - "not_product": doesn't show this product
+- "other_design": shows only a different design of this product (judge only when a design is named above)
 
 Reply with JSON only, no other text:
 {{
@@ -254,9 +255,17 @@ def normalize_vision(raw, sent, catalog, cfg):
     }
 
 
-def inspect_photos(api_key, cfg, title, variants, price, catalog, loaded):
-    """loaded: the photos from load_photos()."""
+def inspect_photos(api_key, cfg, title, variants, price, catalog, loaded, design=None):
+    """loaded: the photos from load_photos(). design: when the listing was split, the one design
+    this product is; photos of the other designs are then left out."""
+    note = ""
+    if design:
+        note = (f"THIS PRODUCT IS ONLY ONE DESIGN FROM THE LISTING: {design['name']} "
+                f"(option {design['attribute']}: {', '.join(design['values'])}). Judge fit, categories, tags and "
+                "characters for this design alone. A photo showing only other designs is \"other_design\"; "
+                "a photo showing several designs side by side is \"collage\".\n\n")
     content = [{"type": "text", "text": VISION_PROMPT.format(
+        design_note=note,
         store=_store(cfg), title=title, variants=variants or "none", price=price,
         categories="\n".join(catalog.paths) or "(none)",
         store_tags=", ".join(catalog.tags_in_use[:150]) or "(none yet)",
@@ -268,6 +277,72 @@ def inspect_photos(api_key, cfg, title, variants, price, catalog, loaded):
         content.append({"type": "image", "source": {"type": "base64", "media_type": photo["media"], "data": photo["data"]}})
     raw = _ask_json(api_key, cfg["ai"]["vision_model"], content)
     return normalize_vision(raw, sent, catalog, cfg)
+
+
+# --- Several designs in one listing? -----------------------------------------
+
+DESIGN_PROMPT = """An AliExpress listing offers several options. The store lists each different DESIGN as its
+own product. Sizes, and colours of the same design, stay as options of one product.
+
+SUPPLIER TITLE: {title}
+OPTIONS:
+{options}
+
+Photos of the options follow, each labelled with the option value it shows.
+
+A different design means a different print, graphic, character, pattern or shape. The same design
+in another colour, size, pack size or material is NOT a different design. Judge options without a
+photo by their names; if you can't tell, treat them as the same design.
+
+Reply with JSON only, no other text:
+{{"design_option": "the option name, exactly as written above, whose values are different designs, or \"\" if every value shows the same design",
+ "designs": [{{"name": "2 to 6 words naming the design, for example Spider-Man mask print", "values": ["the option values, exactly as written, that show this design"]}}]}}"""
+
+SIZE_LIKE = ("size", "length", "height", "width", "quantity", "qty", "pcs", "ships from", "plug", "voltage")
+
+
+def normalize_designs(raw, options):
+    """(option name, [{"name", "values"}]) or (None, []) when the listing is one design."""
+    name = raw.get("design_option")
+    if not isinstance(name, str) or name not in options:
+        return None, []
+    values = options[name]
+    groups, used = [], set()
+    for item in raw.get("designs") or []:
+        if not isinstance(item, dict):
+            continue
+        picked = [v for v in _strings(item.get("values"), 100) if v in values and v not in used]
+        if picked:
+            used.update(picked)
+            groups.append({"name": _trim(item.get("name"), 60) or picked[0], "values": picked})
+    groups += [{"name": v, "values": [v]} for v in values if v not in used]
+    return (name, groups) if len(groups) >= 2 else (None, [])
+
+
+def find_designs(api_key, cfg, title, skus, most_photos=20):
+    """Does this listing hold several designs? Returns (option name, groups) or (None, []).
+    The AI is only asked when some non-size option has two or more values."""
+    options, images = {}, {}
+    for s in skus:
+        for p in s["props"]:
+            options.setdefault(p["name"], [])
+            if p["value"] not in options[p["name"]]:
+                options[p["name"]].append(p["value"])
+            if p.get("image"):
+                images.setdefault((p["name"], p["value"]), p["image"])
+    if not any(len(v) >= 2 and not any(w in n.lower() for w in SIZE_LIKE) for n, v in options.items()):
+        return None, []
+    listing = "\n".join(f"- {n}: " + " | ".join(v) for n, v in options.items())
+    content = [{"type": "text", "text": DESIGN_PROMPT.format(title=title, options=listing)}]
+    shown = list(images.items())[:most_photos]
+    loaded = {photo["url"]: photo for photo in load_photos(list(dict.fromkeys(u for _, u in shown)), max_side=320)}
+    for (name, value), url in shown:
+        photo = loaded.get(url)
+        if not photo:
+            continue
+        content.append({"type": "text", "text": f"{name}: {value}"})
+        content.append({"type": "image", "source": {"type": "base64", "media_type": photo["media"], "data": photo["data"]}})
+    return normalize_designs(_ask_json(api_key, cfg["ai"]["vision_model"], content, max_tokens=3000), options)
 
 
 # --- Is it an item the store already sells, under other photos? -------------

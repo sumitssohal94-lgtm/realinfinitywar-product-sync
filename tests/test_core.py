@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import re
 
 from src import ai
 from src.aliexpress import AliExpress, parse_freight, parse_product, parse_search, pick_shipping, select_skus
@@ -393,7 +394,7 @@ def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
         def log(self, job, message):
             self.logs.append(message)
 
-    def fake_evaluate(ae, cfg, cand, catalog, memory, api_key, n, seen):
+    def fake_evaluate(ae, cfg, cand, catalog, memory, api_key, n, seen, only_design=None):
         if cand["product_id"] == "14":
             raise scout.Skip("rating too low", "rating 4.1")
         if cand["product_id"] == "15":
@@ -401,7 +402,7 @@ def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
         if cand["product_id"] == "17":
             raise scout.Skip("already in your store", "same picture as 'Spiderman Mug'", link="https://x/p/1/")
         assert cand["orders"] == 500 and cand["rating"] == 4.8
-        return {"Approve": "FALSE", "Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29"}
+        return [{"Approve": "FALSE", "Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29"}]
 
     monkeypatch.setattr(scout, "evaluate", fake_evaluate)
     sheet = FakeSheet()
@@ -658,6 +659,7 @@ def test_evaluate_lists_a_new_find_and_stops_at_duplicates(monkeypatch):
         "tags": ["MARVEL", "Spiderman"], "characters": ["Spiderman"], "product_type": "tee", "visible_facts": [],
         "clean_images": list(find), "shows": {}, "photos_checked": 2})
     monkeypatch.setattr(ai, "write_seo", lambda *a: dict(SEO, alts={u: "alt" for u in find}))
+    monkeypatch.setattr(ai, "find_designs", lambda *a, **k: (None, []))
     shown = []
     monkeypatch.setattr(ai, "same_item", lambda key, cfg, title, loaded, store: (shown.append([n for n, _ in store]) or (0, True, "Same tee.")))
     in_store = {"main": _picture(9)}
@@ -677,7 +679,7 @@ def test_evaluate_lists_a_new_find_and_stops_at_duplicates(monkeypatch):
 
     def evaluate(mem, pid="1005001", settings=cfg):
         return scout.evaluate(_FakeAliExpress(), settings, {"product_id": pid, "title": "Hero Tee", "rating": None, "orders": None},
-                              catalog, mem, "key", 5, set())
+                              catalog, mem, "key", 5, set())[0]
 
     mem = memory()
     row = evaluate(mem)
@@ -778,3 +780,121 @@ def test_an_approved_row_is_warned_when_the_store_already_has_it(monkeypatch):
                         row("4", "TRUE", ["dup"], status="UPLOADED (draft)")])
     scout.warn_about_approved(sheet, memory)
     assert sheet.changed == [(2, {"Similar in store": '=HYPERLINK("https://x/p/2/","Already in your store")'})]
+
+
+# --- one product per design, own codes, Google fields --------------------------------------
+
+def _design_skus():
+    """A keychain listing with three prints under 'Color', two of them in two colourways, and sizes."""
+    out, n = [], 0
+    for value, image in (("Spider Black", "img-spider"), ("Spider Red", "img-spider-red"), ("Bat", "img-bat"),
+                         ("Venom", "img-venom")):
+        for size in ("S", "L"):
+            n += 1
+            out.append({"sku_id": str(n), "sku_attr": f"14:{n}", "price": 3.0 + n / 10, "stock": 10,
+                        "props": [{"name": "Color", "value": value, "image": image},
+                                  {"name": "Size", "value": size, "image": ""}]})
+    return out
+
+
+def test_designs_are_grouped_and_checked():
+    from src.ai import normalize_designs
+    options = {"Color": ["Spider Black", "Spider Red", "Bat", "Venom"], "Size": ["S", "L"]}
+    attr, groups = normalize_designs({"design_option": "Color", "designs": [
+        {"name": "Spider print", "values": ["Spider Black", "Spider Red", "Nope"]},
+        {"name": "Bat print", "values": ["Bat", "Spider Black"]}]}, options)
+    assert attr == "Color" and groups == [{"name": "Spider print", "values": ["Spider Black", "Spider Red"]},
+                                          {"name": "Bat print", "values": ["Bat"]},
+                                          {"name": "Venom", "values": ["Venom"]}]         # left-over value: its own design
+    assert normalize_designs({"design_option": "Size"}, {"Size": ["S"]}) == (None, [])        # one value: nothing to split
+    assert normalize_designs({"design_option": "Material"}, options) == (None, [])            # not an option here
+    assert normalize_designs({"design_option": ""}, options) == (None, [])
+
+
+def test_size_only_listings_never_ask_the_ai(monkeypatch):
+    monkeypatch.setattr(ai, "_ask_json", lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked")))
+    sizes = [{"props": [{"name": "Size", "value": v, "image": ""}]} for v in ("S", "M", "L")]
+    assert ai.find_designs("k", CFG, "Tee", sizes) == (None, [])
+
+
+def test_a_listing_with_several_prints_becomes_one_row_per_design(monkeypatch):
+    from src import dedupe, photos, scout
+    monkeypatch.delenv("DRY_RUN", raising=False)
+    pictures = {"img-spider": _picture(11), "img-spider-red": _picture(12), "img-bat": _picture(13),
+                "img-venom": _picture(14), "https://ae01.alicdn.com/kf/Sabc1.jpg": _picture(15),
+                "https://ae01.alicdn.com/kf/Sabc2.jpg": _picture(16)}
+    monkeypatch.setattr(ai, "load_photos", lambda urls, max_side=1000: [
+        dict(_loaded(pictures[u], u), media="image/jpeg", data="AAAA") for u in urls if u in pictures])
+    monkeypatch.setattr(ai, "find_designs", lambda *a, **k: ("Color", [
+        {"name": "Spider print", "values": ["Spider Black", "Spider Red"]}, {"name": "Bat print", "values": ["Bat"]},
+        {"name": "Venom print", "values": ["Venom"]}]))
+    seen_designs = []
+
+    def inspect(api_key, cfg, title, variants, price, catalog, loaded, design=None):
+        seen_designs.append((design["name"], [p["url"] for p in loaded][:2], variants))
+        if design["name"] == "Venom print":
+            raise scout.Skip("low fit score", "fit 2")
+        own = [p["url"] for p in loaded if p["url"].startswith("img-")]
+        return {"fit_score": 8.0, "fit_reason": "Fits.", "brand_risk": "high", "categories": ["Collectibles > Keychain"],
+                "tags": ["MARVEL"], "characters": [], "product_type": "keychain", "visible_facts": [],
+                "clean_images": own, "shows": {}, "photos_checked": len(loaded)}
+
+    monkeypatch.setattr(ai, "inspect_photos", inspect)
+    monkeypatch.setattr(ai, "write_seo", lambda api_key, cfg, title, variants, specs, vision, shown: dict(
+        SEO, title=f"Keychain {len(seo_calls)}", alts={u: "alt" for u in shown}) if not seo_calls.append(1) else None)
+    seo_calls = []
+
+    class AE(_FakeAliExpress):
+        def product_get(self, *a):
+            raw = json.loads(json.dumps(PRODUCT))
+            raw["aliexpress_ds_product_get_response"]["result"]["ae_item_sku_info_dtos"]["ae_item_sku_info_d_t_o"] = [
+                {"sku_id": s["sku_id"], "id": s["sku_attr"], "offer_sale_price": str(s["price"]), "sku_available_stock": 10,
+                 "ae_sku_property_dtos": {"ae_sku_property_d_t_o": [
+                     {"sku_property_name": p["name"], "property_value_definition_name": p["value"], "sku_image": p["image"]}
+                     for p in s["props"]]}} for s in _design_skus()]
+            return raw
+
+    mem = dedupe.Memory("https://x", [], Catalog(CATS, TAGS, CFG))
+    mem.load_store(_MemorySheet(), log=lambda m: None)
+    rows = scout.evaluate(AE(), CFG, {"product_id": "1005009", "title": "Keychains", "rating": None, "orders": None},
+                          Catalog(CATS, TAGS, CFG), mem, "key", 5, set())
+    assert [r["Design"] for r in rows] == ["Spider print", "Bat print"]               # Venom failed its own check
+    assert seen_designs[0][1][:2] == ["img-spider", "img-spider-red"]                 # each design's own photos first
+    assert "Bat" not in seen_designs[0][2] and "Spider Black" in seen_designs[0][2]
+    spider, bat = (json.loads(r["Data"]) for r in rows)
+    assert spider["design"] == {"name": "Spider print", "attribute": "Color", "values": ["Spider Black", "Spider Red"]}
+    assert spider["gallery"][0] == "img-spider" and bat["gallery"] == ["img-bat"]
+    assert spider["mpn"] != bat["mpn"] and spider["mpn"].startswith("RIW-")
+    assert rows[1]["Image"] == '=IMAGE("img-bat")'
+
+    again = scout.evaluate(AE(), CFG, {"product_id": "1005009", "title": "Keychains", "rating": None, "orders": None},
+                           Catalog(CATS, TAGS, CFG), dedupe.Memory("https://x", [], None), "key", 5, set(), only_design=["Bat"])
+    assert [r["Design"] for r in again] == ["Bat print"]                               # a refresh re-checks just its design
+
+
+def test_upload_keeps_only_the_designs_options_and_uses_your_codes():
+    from src.ids import google_fields, product_code
+    from src.upload import design_skus
+    skus = _design_skus()
+    bat = design_skus(skus, {"attribute": "Color", "values": ["Bat"]})
+    assert [[p["name"] for p in s["props"]] for s in bat] == [["Size"], ["Size"]]     # one print: no one-choice 'Color'
+    spider = design_skus(skus, {"attribute": "Color", "values": ["Spider Black", "Spider Red"]})
+    assert len(spider) == 4 and {p["value"] for s in spider for p in s["props"] if p["name"] == "Color"} == {"Spider Black", "Spider Red"}
+    assert design_skus(skus, None) == skus
+
+    code = product_code(CFG, "1005009", ["Bat"])
+    assert code == product_code(CFG, "1005009", ["Bat"]) and code != product_code(CFG, "1005009", ["Venom"])
+    assert re.fullmatch(r"RIW-[2-9A-HJ-NP-Z]{8}", code) and "1005009" not in code
+    google = google_fields(CFG, ["Men > Topwear > Tshirts", "Women > Topwear > Tshirts", "Fresh Arrivals"])
+    assert google == {"brand": "Realinfinitywar", "condition": "new", "age_group": "adult", "gender": "unisex"}
+    assert google_fields(CFG, ["Kids > Girls > Clothing"])["gender"] == "female"
+    assert "gender" not in google_fields(CFG, ["Collectibles > Keychain"])
+
+    data = dict(_data(), design={"name": "Bat print", "attribute": "Color", "values": ["Bat"]}, mpn=code)
+    payload, variations, _ = build_product(CFG, data, bat, SEO, None, google=google)
+    meta = {m["key"]: m["value"] for m in payload["meta_data"]}
+    assert payload["sku"] == code and meta["_riw_mpn"] == code and meta["_riw_brand"] == "Realinfinitywar"
+    assert meta["_riw_gender"] == "unisex" and meta["_ae_design"] == "Bat print" and meta["_ae_product_id"] == "1005001"
+    assert [v["sku"] for v in variations] == [f"{code}-01", f"{code}-02"]
+    assert all({"key": "_riw_mpn", "value": v["sku"]} in v["meta_data"] for v in variations)
+    assert not any("1005" in v["sku"] for v in variations)                             # no AliExpress number on show

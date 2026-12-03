@@ -10,6 +10,7 @@ from .auth import ensure_token
 from .catalog import (Catalog, canonical_tags, match_categories, split_categories,
                       split_tags, tag_key)
 from .dedupe import PER_FIND, Memory, note_review
+from .ids import google_fields, google_meta, product_code, variant_code
 from .pricing import price_for, scaled
 from .sheet import Sheet
 from .util import env, load_config, to_float
@@ -78,18 +79,37 @@ def row_tags(cfg, data, row, catalog):
     return canonical_tags(names, catalog.tags, rules.get("max", 10), rules.get("never") or [])
 
 
-def row_category_ids(cfg, data, row, catalog):
-    """Category IDs for this row: the sheet's Category cell, plus any 'always_add' categories."""
+def row_category_paths(cfg, data, row, catalog):
+    """Category paths for this row: the sheet's Category cell, plus any 'always_add' categories."""
     rules = cfg.get("categories") or {}
     names = split_categories(row.get("Category")) or data.get("categories") or [data.get("category")]
     chosen = match_categories(names, catalog.all_paths, 10)
     chosen += [p for p in match_categories(rules.get("always_add") or [], catalog.all_paths, 10) if p not in chosen]
-    return [catalog.all_paths[p] for p in chosen]
+    return chosen
 
 
-def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(), seo_plugin="none", rename_images=False):
+def row_category_ids(cfg, data, row, catalog):
+    return [catalog.all_paths[p] for p in row_category_paths(cfg, data, row, catalog)]
+
+
+def design_skus(skus, design):
+    """Only the options of this design. When the design is a single option value, that option
+    is dropped altogether, so the product doesn't offer a one-choice 'Color'."""
+    if not design:
+        return skus
+    keep = [s for s in skus if any(p["name"] == design["attribute"] and p["value"] in design["values"]
+                                   for p in s["props"])]
+    if len(design["values"]) == 1:
+        keep = [{**s, "props": [p for p in s["props"] if p["name"] != design["attribute"]]} for s in keep]
+    return keep
+
+
+def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(), seo_plugin="none", rename_images=False,
+                  google=None):
     rules = cfg["pricing"]
     pid = data["product_id"]
+    code = data.get("mpn") or product_code(cfg, pid, (data.get("design") or {}).get("values") or ())
+    google = google if google is not None else google_fields(cfg, [])
     cheapest = min(skus, key=lambda s: s["price"])
     suggested, _ = price_for(cheapest["price"], data["shipping"], rules)
     ratio = (user_price / suggested) if user_price else 1.0
@@ -105,7 +125,7 @@ def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(),
     payload = {
         "name": seo["title"],
         "slug": seo["slug"],
-        "sku": f"AE-{pid}",
+        "sku": code,                     # your own code: shown in the shop, means nothing on AliExpress
         "status": cfg["upload"]["status"],
         "short_description": seo["short_description"],
         "description": seo["description_html"],
@@ -119,7 +139,8 @@ def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(),
             {"key": "_ae_product_id", "value": pid},
             {"key": "_ae_source_url", "value": f"https://www.aliexpress.com/item/{pid}.html"},
             {"key": "_ae_shipping_method", "value": data.get("ship_method", "")},
-        ] + seo_meta(seo_plugin, seo),
+            {"key": "_ae_design", "value": (data.get("design") or {}).get("name", "")},
+        ] + seo_meta(seo_plugin, seo) + google_meta(google, code),
     }
     if category_ids:
         payload["categories"] = [{"id": c} for c in category_ids]
@@ -151,10 +172,11 @@ def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(),
     variations = []
     for i, s in enumerate(skus, start=1):
         v = {
-            "sku": f"AE-{pid}-{i}",
+            "sku": variant_code(code, i),
             "attributes": [{"name": p["name"], "option": p["value"]} for p in s["props"]],
             "stock_status": "instock",
-            "meta_data": [{"key": "_ae_sku_id", "value": s["sku_id"]}, {"key": "_ae_sku_attr", "value": s["sku_attr"]}],
+            "meta_data": [{"key": "_ae_sku_id", "value": s["sku_id"]}, {"key": "_ae_sku_attr", "value": s["sku_attr"]},
+                          {"key": "_riw_mpn", "value": variant_code(code, i)}],
             **prices(s["price"]),
         }
         img = next((p["image"] for p in s["props"] if p["image"] in data["variant_images"]), None)
@@ -168,16 +190,17 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
     data = json.loads(row["Data"])
     store = cfg["store"]
     p = parse_product(ae.product_get(data["product_id"], store["ship_to_country"], store["currency"], store["language"]))
-    skus = select_skus(p["skus"], cfg)
+    skus = design_skus(select_skus(p["skus"], cfg), data.get("design"))
     if not skus:
-        return {"Status": "SKIPPED: out of stock on AliExpress"}
+        return {"Status": "SKIPPED: out of stock on AliExpress" + (" (this design)" if data.get("design") else "")}
     cheapest = min(s["price"] for s in skus)
     limit = data["cost_snapshot"] * (1 + cfg["pricing"]["cost_increase_tolerance"])
     if cheapest > limit:
         return {"Status": f"CHECK: AliExpress price rose from {data['cost_snapshot']:.2f} to {cheapest:.2f}. "
                           f"Adjust Price if needed, then set Status to RETRY."}
 
-    existing = woo.find_by_sku(f"AE-{data['product_id']}")
+    code = data.get("mpn") or product_code(cfg, data["product_id"], (data.get("design") or {}).get("values") or ())
+    existing = woo.find_by_sku(code)
     if existing:
         return {"Status": "ALREADY IN STORE", "Store link": woo.admin_link(existing["id"])}
     # Last check before anything is created: does the store already show one of these pictures?
@@ -191,10 +214,11 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
     seo = apply_edits(data["seo"], row)
     first_image = (data["gallery"] + data["variant_images"])[0]
     renamed = seo_image_url(first_image, seo["slug"], 1)
+    paths = row_category_paths(cfg, data, row, catalog)
     payload, variations, images = build_product(
-        cfg, data, skus, seo, to_float(row["Price"]), row_category_ids(cfg, data, row, catalog),
+        cfg, data, skus, seo, to_float(row["Price"]), [catalog.all_paths[c] for c in paths],
         tag_ids=woo.tag_ids(row_tags(cfg, data, row, catalog)), seo_plugin=woo.seo_plugin(),
-        rename_images=renamed != first_image and image_ok(renamed),
+        rename_images=renamed != first_image and image_ok(renamed), google=google_fields(cfg, paths),
     )
     product = woo.create_product(payload)
     if variations:

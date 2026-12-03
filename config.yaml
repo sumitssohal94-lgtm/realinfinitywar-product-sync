@@ -107,6 +107,14 @@ categories:
   never_use: [Exclusive, Fresh Arrivals, I Love You 3000]   # the AI never picks these
   always_add: [Fresh Arrivals]   # every uploaded product also goes here
 
+designs:
+  # A listing that offers several prints or characters as options is split:
+  # each design becomes its own product (sizes, and colours of the same
+  # design, stay as options). The AI decides from the option photos.
+  split: true
+  max_per_listing: 12
+  min_photos: 1              # a design often has just its own option photo
+
 duplicates:
   # A find is always skipped when one of its photos is the same picture as a
   # product already in your store, or as something you were shown before
