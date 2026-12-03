@@ -1,0 +1,30 @@
+name: Store pages
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "check = read the pages; apply = replace them with the text in site/pages/"
+        type: choice
+        options: [check, apply]
+        default: check
+      pages:
+        description: "Page slugs, comma-separated (empty = all listed in config.yaml)"
+        required: false
+        default: ""
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m src.site
+        env:
+          SITE_ACTION: ${{ inputs.action }}
+          SITE_PAGES: ${{ inputs.pages }}
+          WC_URL: ${{ vars.WC_URL }}
+          WP_APP_PASSWORD: ${{ secrets.WP_APP_PASSWORD }}

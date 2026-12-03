@@ -141,3 +141,9 @@ ai:
   vision_model: claude-haiku-5-5    # checks every photo (cheap, runs on every candidate)
   copy_model: claude-sonnet-5-5     # writes the SEO copy (runs only on products that pass)
   max_images_per_product: 10
+
+site:
+  # Your WordPress login name (not secret). The application password is the
+  # WP_APP_PASSWORD secret. Used to update your store's own pages.
+  wp_user: realinfinitywar
+  pages: [contact-us, shipping-policy, return-refunds, about-us, terms-of-service, privacy-policy, faqs, careers]
