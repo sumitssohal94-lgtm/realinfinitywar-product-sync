@@ -366,12 +366,23 @@ def test_sheet_gains_the_tags_column_without_shifting_rows():
     assert book.requests == [] and tab.updates == []
 
 
+def _found(pid, code, values=None, **extra):
+    """A row as evaluate() makes it."""
+    design = {"name": "/".join(values), "attribute": "Color", "values": values} if values else None
+    return {"Approve": "FALSE", "Reject": "FALSE", "Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29",
+            "Product ID": "'" + pid, "Title": f"T {code}", "Data": json.dumps({"mpn": code, "design": design, "photos": []}),
+            **extra}
+
+
 def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
     from src import scout
 
+    def data(code, values=None):
+        return json.dumps({"mpn": code, "design": {"attribute": "Color", "values": values} if values else None})
+
     class FakeSheet:
         def __init__(self):
-            self.sets, self.logs = [], []
+            self.sets, self.logs, self.added, self.lines = [], [], [], []
 
         def rows(self):
             blank = {h: "" for h in HEADERS}
@@ -386,33 +397,64 @@ def test_refresh_rechecks_only_rows_still_waiting(monkeypatch):
                      "Orders": "500", "Rating": "4.8"}),                                              # passes again now
                 (8, {**blank, "Product ID": "17", "Status": "NEW", "Approve": "FALSE"}),              # the store has it
                 (9, {**blank, "Product ID": "18", "Status": "NEW", "Approve": "FALSE", "Reject": "TRUE"}),   # not ours to touch
+                # A listing with four designs: one row from before splits, one row of design B,
+                # design C was rejected earlier, design D is already approved.
+                (10, {**blank, "Product ID": "20", "Status": "NEW", "Approve": "FALSE", "Found": "2026-11-02"}),
+                (11, {**blank, "Product ID": "20", "Status": "NEW", "Approve": "FALSE", "Data": data("B", ["b"])}),
+                (12, {**blank, "Product ID": "20", "Status": "NEW", "Approve": "TRUE", "Data": data("D", ["d"])}),
+                (13, {**blank, "Product ID": "21", "Status": "NEW", "Approve": "FALSE", "Data": data("X", ["x"])}),
             ]
+
+        def history(self):
+            return [{"Event": "REJECTED", "Product ID": "20", "Code": "C"}]
 
         def set(self, n, fields):
             self.sets.append((n, fields))
 
+        def add_rows(self, rows):
+            self.added += rows
+
+        def add_history(self, lines):
+            self.lines += lines
+
         def log(self, job, message):
             self.logs.append(message)
 
-    def fake_evaluate(ae, cfg, cand, catalog, memory, api_key, n, seen, only_design=None):
-        if cand["product_id"] == "14":
+    calls = []
+
+    def fake_evaluate(ae, cfg, cand, catalog, memory, api_key, n, seen, only_design=None, skipped=None):
+        calls.append(cand["product_id"])
+        pid = cand["product_id"]
+        if pid == "14":
             raise scout.Skip("rating too low", "rating 4.1")
-        if cand["product_id"] == "15":
+        if pid == "15":
             raise scout.Skip("shipping lookup gave no answer", "empty reply", temporary=True)
-        if cand["product_id"] == "17":
+        if pid == "17":
             raise scout.Skip("already in your store", "same picture as 'Spiderman Mug'", link="https://x/p/1/")
+        if pid == "20":
+            return [_found("20", c, [c.lower()]) for c in "ABCDE"]
+        if pid == "21":                  # its design failed its own check this time
+            skipped.append((["x"], scout.Skip("low fit score", "fit 3")))
+            return [_found("21", "Y", ["y"])]
         assert cand["orders"] == 500 and cand["rating"] == 4.8
-        return [{"Approve": "FALSE", "Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29"}]
+        return [_found(pid, "Z" + pid)]
 
     monkeypatch.setattr(scout, "evaluate", fake_evaluate)
     sheet = FakeSheet()
     scout.refresh(CFG, sheet, None, None, None, "key")
-    assert sheet.sets == [(2, {"Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-01"}),
-                          (5, {"Status": "DROPPED: rating too low (rating 4.1)"}),
-                          (7, {"Status": "NEW", "Tags": "MARVEL", "Found": "2026-11-29"}),   # row 6 untouched
-                          (8, {"Status": "DROPPED: already in your store (same picture as 'Spiderman Mug')",
-                               "Similar in store": '=HYPERLINK("https://x/p/1/","Already in your store")'})]
-    assert "5 waiting rows re-checked: 2 updated, 1 left as they were" in sheet.logs[0]
+    assert calls == ["11", "14", "15", "16", "17", "20", "21"]                # each listing checked once
+    changed = {n: f for n, f in sheet.sets}
+    assert changed[2]["Found"] == "2026-11-01" and "Approve" not in changed[2] and "Reject" not in changed[2]
+    assert changed[5] == {"Status": "DROPPED: rating too low (rating 4.1)"} and 6 not in changed
+    assert changed[7]["Status"] == "NEW"
+    assert changed[8] == {"Status": "DROPPED: already in your store (same picture as 'Spiderman Mug')",
+                          "Similar in store": '=HYPERLINK("https://x/p/1/","Already in your store")'}
+    assert json.loads(changed[10]["Data"])["mpn"] == "A" and changed[10]["Found"] == "2026-11-02"   # old row: first design
+    assert json.loads(changed[11]["Data"])["mpn"] == "B" and 12 not in changed                  # approved row untouched
+    assert changed[13] == {"Status": "DROPPED: low fit score (fit 3)"}
+    assert [json.loads(r["Data"])["mpn"] for r in sheet.added] == ["E", "Y"]                    # C rejected, D in sheet
+    assert [l["Code"] for l in sheet.lines] == ["E", "Y"]
+    assert "8 waiting rows re-checked: 4 updated, 2 designs added as new rows, 1 left as they were" in sheet.logs[0]
 
 
 # --- duplicates: photo fingerprints, the store index, History and Reject -----------------

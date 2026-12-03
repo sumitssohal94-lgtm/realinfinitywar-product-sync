@@ -17,7 +17,7 @@ COL = {h: i + 1 for i, h in enumerate(HEADERS)}
 WIDTHS = {"Image": 110, "Title": 260, "AI note": 220, "SEO title": 260, "Meta description": 340, "Keyword": 160,
           "Category": 240, "Tags": 220, "Similar in store": 150}
 # Everything the finder has ever suggested, and what you rejected. Its memory.
-HISTORY = ["When (UTC)", "Event", "Product ID", "Title", "AliExpress", "Photo fingerprints", "Photos"]
+HISTORY = ["When (UTC)", "Event", "Product ID", "Title", "AliExpress", "Photo fingerprints", "Photos", "Code"]
 # Fingerprints of the photos of the products already in the store (hidden tab).
 INDEX = ["Product", "Name", "Link", "Photos", "Fingerprints"]
 
@@ -45,6 +45,8 @@ class Sheet:
         self.review = self._tab("Review", HEADERS, setup=self._format_review)
         self.logtab = self._tab("Log", ["Time (UTC)", "Job", "Message"])
         self.historytab = self._tab("History", HISTORY)
+        if self.historytab.row_values(1) != HISTORY:          # a History tab made before a column was added
+            self.historytab.update(values=[HISTORY], range_name="A1")
         self._tidy()
         if added:
             self._tick_boxes()
@@ -231,7 +233,7 @@ class Sheet:
         self._append(self.historytab, [[
             stamp, e["Event"], str(e["Product ID"]), str(e.get("Title", "")),
             f"https://www.aliexpress.com/item/{e['Product ID']}.html", e.get("Photo fingerprints", ""),
-            e.get("Photos", ""),
+            e.get("Photos", ""), e.get("Code", ""),
         ] for e in events], how="RAW")
 
     def store_index(self):

@@ -11,7 +11,7 @@ from .aliexpress import (AliExpress, parse_freight, parse_product, parse_search,
                          pick_shipping, select_skus)
 from .auth import ensure_token
 from .catalog import Catalog, term_name
-from .dedupe import PER_FIND, Memory, history_line
+from .dedupe import PER_FIND, Memory, history_line, row_code
 from .ids import product_code
 from .pricing import margin, price_for
 from .sheet import DrySheet, Sheet
@@ -52,9 +52,10 @@ def run_settings(cfg):
     return {"queries": queries, "rows": rows, "candidates": candidates, "pages": pages}
 
 
-def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_listings, only_design=None):
+def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_listings, only_design=None, skipped=None):
     """The rows a listing gives: one, or one per design when it holds several prints.
-    only_design: the option values of the one design to re-check (a refresh)."""
+    only_design: the option values of the one design to re-check.
+    skipped: a list that receives (design values, reason) for each design that didn't pass."""
     f, store = cfg["filters"], cfg["store"]
     pid = candidate["product_id"]
     raw = ae.product_get(pid, store["ship_to_country"], store["currency"], store["language"])
@@ -130,7 +131,7 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
         if not designs:
             raise Skip("design no longer offered")
 
-    rows, skipped = [], []
+    rows, failed = [], []
     for design in designs:
         dskus = [s for s in skus if not design or any(
             q["name"] == design["attribute"] and q["value"] in design["values"] for q in s["props"])]
@@ -142,10 +143,12 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
         except Skip as s:
             if not design:
                 raise
-            skipped.append(s)
+            failed.append(s)
+            if skipped is not None:
+                skipped.append((design["values"], s))
             print(f"  design {design['name']!r} skipped: {s}" + (f" ({s.detail})" if s.detail else ""))
     if not rows:
-        raise skipped[0] if skipped else Skip("out of stock")
+        raise failed[0] if failed else Skip("out of stock")
     seen_listings.update(fingerprints)
     return rows
 
@@ -355,8 +358,8 @@ def run(cfg, sheet):
             print(f"  error: {e}")
 
     sheet.add_rows(rows)
-    sheet.add_history([history_line("SUGGESTED", r["Product ID"].lstrip("'"), r["Title"], json.loads(r["Data"])["photos"])
-                       for r in rows])
+    sheet.add_history([history_line("SUGGESTED", r["Product ID"].lstrip("'"), r["Title"], json.loads(r["Data"])["photos"],
+                                    row_code(r)) for r in rows])
     skipped = ", ".join(f"{k}: {v}" for k, v in reasons.most_common()) or "none"
     checks = sum(u["calls"] for u in ai.USAGE.values())
     usage = "; ".join(f"{m}: {u['input']} in, {u['output']} out" for m, u in ai.USAGE.items())
@@ -368,46 +371,89 @@ def run(cfg, sheet):
 def refresh(cfg, sheet, ae, catalog, memory, api_key):
     """Re-check the products still waiting in the sheet with today's rules (price, photos,
     categories, tags, SEO copy). Rows you already ticked or uploaded are left alone.
-    A row dropped by an earlier refresh is checked again too, and comes back if it passes now."""
-    rows = [(n, r) for n, r in sheet.rows() if waiting(r)]
-    reasons, updated, unsure, seen_listings = Counter(), 0, 0, set()
-    for i, (n, old) in enumerate(rows):
-        pid = old["Product ID"].lstrip("'")
-        print(f"Re-checking row {n}: {pid} {old['Title'][:60]}")
-        cand = {"product_id": pid, "title": old["Title"],
-                "rating": to_float(old["Rating"]), "orders": to_float(old["Orders"])}
+    A row dropped by an earlier refresh is checked again too, and comes back if it passes now.
+
+    Each listing is checked once. A row keeps its own design; designs of the listing that aren't
+    in the sheet yet are added as new rows, unless you rejected them before."""
+    everything = sheet.rows()
+    present = {row_code(r) for _, r in everything if row_code(r)}
+    rejected = {h.get("Code") for h in sheet.history() if h["Event"] == "REJECTED" and h.get("Code")}
+    listings = {}
+    for n, r in everything:
+        if waiting(r):
+            listings.setdefault(r["Product ID"].lstrip("'"), []).append((n, r))
+    reasons, updated, unsure, added, seen_listings = Counter(), 0, 0, [], set()
+    for i, (pid, group) in enumerate(listings.items()):
+        first = group[0][1]
+        print(f"Re-checking {pid} ({len(group)} row{'s' if len(group) > 1 else ''}): {first['Title'][:60]}")
+        cand = {"product_id": pid, "title": first["Title"],
+                "rating": to_float(first["Rating"]), "orders": to_float(first["Orders"])}
+        skipped = []
         try:
-            design = (json.loads(old["Data"] or "{}").get("design") or {}) if old["Data"] else {}
-        except ValueError:
-            design = {}
-        try:
-            found = evaluate(ae, cfg, cand, catalog, memory, api_key, i, seen_listings,
-                             only_design=design.get("values") if design else None)
-            row = found[0]
+            found = evaluate(ae, cfg, cand, catalog, memory, api_key, i, seen_listings, skipped=skipped)
         except Skip as s:
-            if s.temporary:              # couldn't tell this time: leave the row exactly as it is
-                unsure += 1
+            if s.temporary:              # couldn't tell this time: leave the rows exactly as they are
+                unsure += len(group)
                 print(f"  left as it is: {s} ({s.detail})")
                 continue
-            reasons[str(s)] += 1
+            for n, _ in group:
+                reasons[str(s)] += 1
+                sheet.set(n, _dropped(s))
             print(f"  no longer passes: {s} ({s.detail})" if s.detail else f"  no longer passes: {s}")
-            fields = {"Status": f"DROPPED: {s}" + (f" ({s.detail[:110]})" if s.detail else "")}
-            if s.link:
-                fields["Similar in store"] = f'=HYPERLINK("{s.link}","Already in your store")'
-            sheet.set(n, fields)
             continue
         except Exception as e:
-            unsure += 1
+            unsure += len(group)
             print(f"  left as it is, error: {e}")
             continue
-        row.pop("Approve")
-        row.pop("Reject", None)
-        row["Found"] = old["Found"] or row["Found"]
-        sheet.set(n, row)
-        updated += 1
+
+        def values(row_or_data):
+            design = row_or_data.get("design") if "design" in row_or_data else json.loads(row_or_data["Data"]).get("design")
+            return set((design or {}).get("values") or [])
+
+        used = set()
+        for n, old in group:
+            try:
+                mine = set(((json.loads(old["Data"] or "{}").get("design")) or {}).get("values") or [])
+            except ValueError:
+                mine = set()
+            if mine:      # this row is one design: find it again
+                match = next((r for r in found if values(r) == mine), None) or \
+                        next((r for r in found if values(r) & mine and row_code(r) not in used), None)
+            else:         # an older row, made before listings were split: it takes the first design
+                match = next((r for r in found if row_code(r) not in used and row_code(r) not in present), None) \
+                        or (found[0] if found and not values(found[0]) else None)
+            if match is None:
+                why = next((s for v, s in skipped if set(v) & mine), None) or Skip("design no longer offered")
+                reasons[str(why)] += 1
+                sheet.set(n, _dropped(why))
+                continue
+            used.add(row_code(match))
+            row = dict(match)
+            row.pop("Approve")
+            row.pop("Reject", None)
+            row["Found"] = old["Found"] or row["Found"]
+            sheet.set(n, row)
+            updated += 1
+        for r in found:          # designs of this listing that the sheet doesn't have yet
+            code = row_code(r)
+            if code not in used and code not in present and code not in rejected:
+                added.append(r)
+                present.add(code)
+    if added:
+        sheet.add_rows(added)
+        sheet.add_history([history_line("SUGGESTED", r["Product ID"].lstrip("'"), r["Title"],
+                                        json.loads(r["Data"])["photos"], row_code(r)) for r in added])
     dropped = ", ".join(f"{k}: {v}" for k, v in reasons.most_common()) or "none"
-    sheet.log("refresh", f"{len(rows)} waiting rows re-checked: {updated} updated, {unsure} left as they were "
-                         f"(a lookup failed). Dropped - {dropped}. AI cost about ${ai.cost_usd():.2f}")
+    sheet.log("refresh", f"{sum(len(g) for g in listings.values())} waiting rows re-checked: {updated} updated, "
+                         f"{len(added)} designs added as new rows, {unsure} left as they were (a lookup failed). "
+                         f"Dropped - {dropped}. AI cost about ${ai.cost_usd():.2f}")
+
+
+def _dropped(s):
+    fields = {"Status": f"DROPPED: {s}" + (f" ({s.detail[:110]})" if s.detail else "")}
+    if s.link:
+        fields["Similar in store"] = f'=HYPERLINK("{s.link}","Already in your store")'
+    return fields
 
 
 if __name__ == "__main__":

@@ -278,8 +278,10 @@ def note_review(sheet, log=print):
             data = json.loads(r["Data"])
         except ValueError:
             data = {}
-        missing.append(history_line("SUGGESTED", pid, r["Title"], data.get("photos") or photos_of(data.get("gallery") or [])))
-    rejected = [history_line("REJECTED", r["Product ID"].lstrip("'"), r["Title"]) for r in sheet.take_rejected()]
+        missing.append(history_line("SUGGESTED", pid, r["Title"], data.get("photos") or photos_of(data.get("gallery") or []),
+                                    data.get("mpn") or ""))
+    rejected = [history_line("REJECTED", r["Product ID"].lstrip("'"), r["Title"], code=row_code(r))
+                for r in sheet.take_rejected()]
     if missing or rejected:
         sheet.add_history(missing + rejected)
     if missing:
@@ -289,11 +291,19 @@ def note_review(sheet, log=print):
     return missing + rejected
 
 
-def history_line(event, pid, title, pictures=()):
-    """pictures: [[photo address, its fingerprints], ...]"""
+def history_line(event, pid, title, pictures=(), code=""):
+    """pictures: [[photo address, its fingerprints], ...]. code: the product's own code (one per design)."""
     return {"Event": event, "Product ID": pid, "Title": str(title).lstrip("'"),
             "Photo fingerprints": "|".join(marks for _, marks in pictures),
-            "Photos": " ".join(url for url, _ in pictures)}
+            "Photos": " ".join(url for url, _ in pictures), "Code": code}
+
+
+def row_code(row):
+    """The code saved with a Review row ('' for rows made before codes existed)."""
+    try:
+        return json.loads(row.get("Data") or "{}").get("mpn") or ""
+    except ValueError:
+        return ""
 
 
 def photos_of(urls):
