@@ -17,6 +17,15 @@ on:
         description: "No new search: re-check the products still waiting in the sheet with the current rules"
         type: boolean
         default: false
+      listing:
+        description: "Instead of searching: check this one AliExpress product ID (even if suggested before)"
+        required: false
+      split_by:
+        description: "With a listing: make each value of this option (e.g. Color) its own product"
+        required: false
+      replaces:
+        description: "With a listing: store product IDs these products replace (hidden once uploaded)"
+        required: false
 concurrency:
   group: aliexpress
   cancel-in-progress: false
@@ -38,6 +47,9 @@ jobs:
       SHEET_ID: ${{ vars.SHEET_ID }}
       GH_TOKEN: ${{ secrets.GH_PAT }}
       RUN_QUERIES: ${{ inputs.queries }}
+      LISTING: ${{ inputs.listing }}
+      SPLIT_BY: ${{ inputs.split_by }}
+      REPLACES: ${{ inputs.replaces }}
       RUN_COUNT: ${{ inputs.count }}
       DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
       REFRESH: ${{ inputs.refresh && '1' || '' }}

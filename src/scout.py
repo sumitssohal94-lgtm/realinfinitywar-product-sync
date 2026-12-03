@@ -119,7 +119,13 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
     # One listing may hold several designs (prints); each becomes its own product.
     split = cfg.get("designs") or {}
     attribute, groups = (None, [])
-    if split.get("split", True):
+    forced = env("SPLIT_BY", required=False)
+    if forced:                                   # you asked for this listing to be split by this option
+        values = list(dict.fromkeys(q["value"] for s in skus for q in s["props"] if q["name"] == forced))
+        attribute, groups = (forced, [{"name": v, "values": [v]} for v in values]) if len(values) >= 2 else (None, [])
+        if not attribute:
+            raise Skip(f"no option {forced!r} with two or more values")
+    elif split.get("split", True):
         attribute, groups = ai.find_designs(api_key, cfg, p["title"], skus)
     if attribute:
         groups = groups[: split.get("max_per_listing", 12)]
@@ -226,7 +232,8 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
     data = {
         "v": 3, "product_id": pid,
         "design": {k: design[k] for k in ("name", "attribute", "values")} if design else None,
-        "mpn": product_code(cfg, pid, design["values"] if design else ()), "shipping": ship["fee"], "ship_method": ship["method"], "ship_days": ship["days"],
+        "mpn": product_code(cfg, pid, design["values"] if design else ()),
+        "replaces": memory.ignore_ids and sorted(memory.ignore_ids) or None, "shipping": ship["fee"], "ship_method": ship["method"], "ship_days": ship["days"],
         "suggested_price": price, "cost_snapshot": cheapest["price"], "categories": vision["categories"],
         "gallery": gallery, "variant_images": clean_variants, "alts": alts, "seo": seo,
         "photos": [[photo["url"], " ".join(photo["prints"])] for photo in main_photos],
@@ -319,6 +326,9 @@ def run(cfg, sheet):
     api_key = env("ANTHROPIC_API_KEY")
     if refreshing:
         return refresh(cfg, sheet, ae, catalog, memory, api_key)
+    listing = env("LISTING", required=False)
+    if listing:
+        return one_listing(cfg, sheet, ae, catalog, memory, api_key, listing)
 
     known = memory.known_ids
     seen, per_query = set(), []
@@ -366,6 +376,19 @@ def run(cfg, sheet):
     sheet.log("find", f"Searched: {'; '.join(settings['queries'])}. {len(seen)} new search results, "
                       f"{len(rows)} added to Review. Skipped - {skipped}. "
                       f"AI calls: {checks}, about ${ai.cost_usd():.2f} ({usage})")
+
+
+def one_listing(cfg, sheet, ae, catalog, memory, api_key, listing):
+    """Check one AliExpress listing you named, even one suggested before (for example to split an
+    uploaded product into one product per design). REPLACES names store products it replaces:
+    their photos don't count as duplicates, and they are hidden once the new products are uploaded."""
+    print(f"Checking listing {listing} on its own" + (f", split by {env('SPLIT_BY', required=False)!r}" if env("SPLIT_BY", required=False) else ""))
+    rows = evaluate(ae, cfg, {"product_id": listing, "title": "", "rating": None, "orders": None},
+                    catalog, memory, api_key, 0, set())
+    sheet.add_rows(rows)
+    sheet.add_history([history_line("SUGGESTED", r["Product ID"].lstrip("'"), r["Title"], json.loads(r["Data"])["photos"],
+                                    row_code(r)) for r in rows])
+    sheet.log("find", f"Listing {listing}: {len(rows)} rows added to Review. AI cost about ${ai.cost_usd():.2f}")
 
 
 def refresh(cfg, sheet, ae, catalog, memory, api_key):

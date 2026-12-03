@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 
 from . import photos
+from .util import env
 from .catalog import tag_key, term_name
 
 FORMAT = "3"             # how fingerprints are stored; raise it to have every store photo fingerprinted again
@@ -109,6 +110,7 @@ class Memory:
         self.store = photos.PhotoIndex()      # photos of products in the store
         self.seen = photos.PhotoIndex()       # photos of finds suggested or rejected before
         self.known_ids = set()                # AliExpress product IDs suggested before
+        self.ignore_ids = {i.strip() for i in (env("REPLACES", required=False) or "").split(",") if i.strip()}
         self._tiny = {}
 
     # --- loading ---------------------------------------------------------
@@ -184,7 +186,8 @@ class Memory:
     def in_store(self, loaded):
         """The store product that shows the same picture as one of these photos, or None."""
         for photo in loaded:
-            for _, _, ref in self.store.near(photo["prints"], SHORTLIST, top=3):
+            for _, _, ref in self.store.near(photo["prints"], SHORTLIST, top=3,
+                                             skip=lambda r: r["id"] in self.ignore_ids):
                 images = (self.by_id.get(ref["id"]) or {}).get("images") or []
                 src = images[ref["photo"]]["src"] if ref["photo"] < len(images) else ""
                 theirs = self._picture(("store", ref["id"], ref["photo"]), src, True)
@@ -217,7 +220,8 @@ class Memory:
         if not (self.catalog and category_paths):
             return 0, page, []
         cat_ids = {self.catalog.all_paths[p] for p in category_paths if p in self.catalog.all_paths}
-        shelf = [p for p in self.products if any(c.get("id") in cat_ids for c in p.get("categories") or [])]
+        shelf = [p for p in self.products if any(c.get("id") in cat_ids for c in p.get("categories") or [])
+                 and str(p["id"]) not in self.ignore_ids]
         names = {p["id"]: _words(term_name(p)) for p in shelf}
         common = {w for w in set().union(*names.values())
                   if sum(w in n for n in names.values()) > max(3, 0.3 * len(shelf))} if shelf else set()

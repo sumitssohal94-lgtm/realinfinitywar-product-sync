@@ -205,6 +205,8 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
         return {"Status": "ALREADY IN STORE", "Store link": woo.admin_link(existing["id"])}
     # Last check before anything is created: does the store already show one of these pictures?
     # (It may have been approved before that was known, or the store may have changed since.)
+    if memory and data.get("replaces"):
+        memory.ignore_ids |= {str(i) for i in data["replaces"]}
     loaded = ai.load_photos((data["gallery"] + data["variant_images"])[:PER_FIND]) if memory else []
     twin = memory.in_store(loaded) if memory else None
     if twin:
@@ -235,6 +237,11 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
             raise
     if memory:
         memory.add_to_store(product["id"], seo["title"], product.get("permalink", ""), loaded)
+    for old in data.get("replaces") or []:        # the product this one replaces: taken off the shop
+        try:
+            woo._req("PUT", f"products/{old}", json_body={"status": "draft"})
+        except Exception as e:
+            print(f"  could not hide replaced product {old}: {e}")
     status = "UPLOADED (draft)" if cfg["upload"]["status"] == "draft" else "UPLOADED (live)"
     return {"Status": status, "Store link": f'=HYPERLINK("{woo.admin_link(product["id"])}","Edit")'}
 
