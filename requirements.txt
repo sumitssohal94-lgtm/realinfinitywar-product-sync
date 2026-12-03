@@ -3,3 +3,6 @@ PyYAML>=6.0
 gspread>=6.1
 google-auth>=2.30
 Pillow>=10.0
+google-shopping-merchant-products>=2.0
+google-shopping-merchant-datasources>=2.0
+google-shopping-merchant-accounts>=2.0

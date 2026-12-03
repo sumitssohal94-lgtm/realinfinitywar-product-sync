@@ -80,6 +80,7 @@ google:
   brand: Realinfinitywar
   mpn_prefix: RIW
   condition: new
+  merchant_id: 5923449745      # the Canada Merchant Center account (RIW Inc.)
 
 variants:
   drop_attributes: ["Ships From"]           # hidden from customers
