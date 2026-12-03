@@ -1,5 +1,7 @@
 name: Send products to Google Merchant Center
 on:
+  schedule:
+    - cron: "13 6 1,15 * *"   # 1st and 15th of each month, 1:13 am Toronto (Google drops items not re-sent within 30 days)
   workflow_dispatch:
     inputs:
       action:
@@ -26,7 +28,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m src.merchant
         env:
-          MERCHANT_ACTION: ${{ inputs.action }}
+          MERCHANT_ACTION: ${{ inputs.action || 'push' }}
           MERCHANT_LIMIT: ${{ inputs.limit || '0' }}
           WC_URL: ${{ vars.WC_URL }}
           WC_KEY: ${{ secrets.WC_KEY }}
