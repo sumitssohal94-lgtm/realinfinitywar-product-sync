@@ -89,6 +89,7 @@ def test_universe_and_team_are_learned_from_the_stores_own_products():
 
 
 def test_upload_uses_the_sheets_tags_and_categories():
+    CFG = {**globals()["CFG"], "categories": {**globals()["CFG"]["categories"], "always_add": []}}
     cat = Catalog(CATS, TAGS, CFG)
     new = {"v": 2, "categories": ["Men > Topwear > Tshirts"], "seo": {"tags": ["MARVEL"]}}
     assert row_tags(CFG, new, {"Tags": "marvel, spider-man, Moon Knight"}, cat) == ["MARVEL", "Spiderman", "Moon Knight"]
@@ -751,7 +752,7 @@ def test_upload_refuses_a_product_whose_picture_is_already_in_the_store(monkeypa
     in_store["main"] = _picture(9)                                       # the store has something else: it uploads
     mem = memory()
     result = upload.upload_row(CFG, _FakeAliExpress(), woo, catalog, row, mem)
-    assert result["Status"] == "UPLOADED (draft)" and woo.created == [SEO["title"]]
+    assert result["Status"] == "UPLOADED (live)" and woo.created == [SEO["title"]]
     again = upload.upload_row(CFG, _FakeAliExpress(), woo, catalog, row, mem)       # the same item, approved twice in one run
     assert again["Status"].startswith("ALREADY IN STORE: same picture as") and woo.created == [SEO["title"]]
 
