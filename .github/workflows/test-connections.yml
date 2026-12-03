@@ -9,7 +9,7 @@ on:
       probe:
         description: "Instead of testing, report on the store's products (facts), their photo index (photos), the review sheet (sheet) or how its price points sell (pricing)"
         type: choice
-        options: ["no", "facts", "photos", "sheet", "pricing"]
+        options: ["no", "facts", "photos", "sheet", "pricing", "links"]
         default: "no"
 concurrency:
   group: check

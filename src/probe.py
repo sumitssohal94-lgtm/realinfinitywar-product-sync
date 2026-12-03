@@ -295,3 +295,45 @@ def pricing_report():
             print(f"SHIPPING ZONE {zone.get('name')!r}: " + ("; ".join(shown) or "no methods"))
     except Exception as e:
         print(f"SHIPPING: not available ({e})")
+
+
+def links_report():
+    """Which existing products still record the AliExpress listing they came from, and where."""
+    from collections import Counter
+    woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
+    found, keys, samples, with_id, statuses, variable = [], Counter(), {}, 0, Counter(), 0
+    page = 1
+    while page <= 60:
+        batch = woo._req("GET", "products", params={"per_page": 100, "page": page, "_fields": "id,status,type,meta_data,variations"})
+        found.extend(batch)
+        if len(batch) < 100:
+            break
+        page += 1
+    ids = Counter()
+    for p in found:
+        statuses[p["status"]] += 1
+        variable += p["type"] == "variable"
+        hit = None
+        for m in p.get("meta_data") or []:
+            key, text = str(m.get("key")), str(m.get("value"))
+            if re.search(r"ali|adsw|external|source|supplier|vendor", key, re.I) or "aliexpress" in text.lower():
+                keys[key] += 1
+                samples.setdefault(key, text[:110])
+                ident = re.search(r"(1005\d{12}|3256\d{12}|\b\d{11}\b)", text)
+                if ident and not hit:
+                    hit = ident.group(1)
+        if hit:
+            with_id += 1
+            ids[hit] += 1
+    print(f"LINKS: {len(found)} products ({dict(statuses)}), {variable} variable; {with_id} carry an AliExpress-looking ID; "
+          f"{len(ids)} distinct IDs; {sum(1 for n in ids.values() if n > 1)} IDs shared by several products")
+    print("LINK KEYS: " + " | ".join(f"{k} x{n} e.g. {samples[k]!r}" for k, n in keys.most_common(25)))
+    print("ID SAMPLES: " + ", ".join(list(ids)[:8]))
+    sample = next((p for p in found if p["type"] == "variable" and p.get("variations")), None)
+    if sample:
+        v = woo._req("GET", f"products/{sample['id']}/variations/{sample['variations'][0]}")
+        print("VARIATION META: " + " | ".join(f"{m['key']}={str(m['value'])[:70]!r}" for m in v.get("meta_data") or [])
+              + f" | attributes={v.get('attributes')}")
+    r = requests.get(env("WC_URL").rstrip("/") + "/wp-json/", timeout=40, headers={"User-Agent": "Mozilla/5.0"})
+    spaces = r.json().get("namespaces", []) if r.ok else []
+    print("PLUGIN APIS: " + ", ".join(s for s in spaces if not s.startswith(("wp/", "oembed", "wp-site-health", "wp-block-editor"))))
