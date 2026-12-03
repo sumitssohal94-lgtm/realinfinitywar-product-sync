@@ -73,6 +73,7 @@ pricing:
   # leaves less than this share after card fees at today's AliExpress cost;
   # then move it to the tier price above.
   existing_reprice_below_margin: 0.30
+  card_fee: {rate: 0.029, fixed: 0.30}   # assumed card processing fee per order (adjust to your processor)
 
 google:
   # Identifiers for Google Merchant Center. No GTINs: your brand plus your own

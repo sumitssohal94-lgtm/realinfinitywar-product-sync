@@ -1,0 +1,39 @@
+name: Catalogue clean-up check
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: "How many store products to check (best sellers first)"
+        default: "50"
+      skip:
+        description: "Start after this many (to continue a previous check; rows are added below)"
+        default: "0"
+concurrency:
+  group: aliexpress
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      AE_APP_KEY: ${{ vars.AE_APP_KEY }}
+      AE_APP_SECRET: ${{ secrets.AE_APP_SECRET }}
+      AE_ACCESS_TOKEN: ${{ secrets.AE_ACCESS_TOKEN }}
+      AE_REFRESH_TOKEN: ${{ secrets.AE_REFRESH_TOKEN }}
+      AE_ACCESS_EXPIRES_AT: ${{ vars.AE_ACCESS_EXPIRES_AT }}
+      WC_URL: ${{ vars.WC_URL }}
+      WC_KEY: ${{ secrets.WC_KEY }}
+      WC_SECRET: ${{ secrets.WC_SECRET }}
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      SHEET_ID: ${{ vars.SHEET_ID }}
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      CATALOGUE_COUNT: ${{ inputs.count }}
+      CATALOGUE_SKIP: ${{ inputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m src.catalogue
