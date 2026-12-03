@@ -69,6 +69,18 @@ pricing:
   # the row is held for you to re-check instead of uploading.
   cost_increase_tolerance: 0.10
 
+  # Existing store products (catalogue clean-up): keep today's price unless it
+  # leaves less than this share after card fees at today's AliExpress cost;
+  # then move it to the tier price above.
+  existing_reprice_below_margin: 0.30
+
+google:
+  # Identifiers for Google Merchant Center. No GTINs: your brand plus your own
+  # product code (MPN), unique per size/colour. Nothing from AliExpress is used.
+  brand: Realinfinitywar
+  mpn_prefix: RIW
+  condition: new
+
 variants:
   drop_attributes: ["Ships From"]           # hidden from customers
   preferred_ship_from: ["China", "CN"]      # which warehouse to use when there's a choice
