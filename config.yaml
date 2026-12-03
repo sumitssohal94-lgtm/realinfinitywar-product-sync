@@ -50,12 +50,15 @@ pricing:
   # base = AliExpress price + shipping. The first band whose
   # max_base is >= base is used: price = base x multiplier + add
   bands:
-    - {max_base: 5,    multiplier: 3.0, add: 2.00}
-    - {max_base: 15,   multiplier: 2.5, add: 0}
-    - {max_base: 40,   multiplier: 2.0, add: 0}
-    - {max_base: 9999, multiplier: 1.7, add: 0}
-  min_margin: 0.40           # price is never below base / (1 - 0.40)
-  min_price: 9.99
+    - {max_base: 4,    multiplier: 3.0, add: 0, min_price: 11.99}
+    - {max_base: 8,    multiplier: 2.5, add: 0, min_price: 12.99}
+    - {max_base: 15,   multiplier: 2.2, add: 0}
+    - {max_base: 30,   multiplier: 2.0, add: 0}
+    - {max_base: 50,   multiplier: 1.9, add: 0}
+    - {max_base: 100,  multiplier: 1.8, add: 0}
+    - {max_base: 9999, multiplier: 1.5, add: 0}
+  min_margin: 0.30           # safety net: price is never below base / (1 - 0.30)
+  min_price: 11.99           # nothing sells for less than this
   ending: 0.99               # prices end in .99
   # Struck-through "was" price. Off by default: a made-up "was" price
   # can break advertising rules in Canada and the US.

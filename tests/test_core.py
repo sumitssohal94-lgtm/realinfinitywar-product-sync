@@ -118,11 +118,14 @@ def test_tag_ids_reuse_existing_tags_and_create_only_new_ones():
 
 
 def test_pricing_bands_and_ending():
-    assert price_for(2.00, 1.00, CFG["pricing"]) == (11.99, None)   # 3*3+2=11 -> 11.99
-    assert price_for(8.00, 2.00, CFG["pricing"])[0] == 25.99        # 10*2.5=25 -> 25.99
-    assert price_for(1.00, 0, CFG["pricing"])[0] == 9.99            # min price
+    assert price_for(2.00, 1.00, CFG["pricing"]) == (11.99, None)   # 3*3=9 -> tier floor 11.99
+    assert price_for(4.00, 1.00, CFG["pricing"])[0] == 12.99        # 5*2.5=12.5 -> 12.99
+    assert price_for(8.00, 2.00, CFG["pricing"])[0] == 22.99        # 10*2.2=22 -> 22.99
+    assert price_for(1.00, 0, CFG["pricing"])[0] == 11.99           # min price
+    assert price_for(40, 0, CFG["pricing"])[0] == 76.99             # 40*1.9=76 -> 76.99
+    assert price_for(150, 0, CFG["pricing"])[0] == 225.99           # 150*1.5=225 -> 225.99
     p, _ = price_for(30, 5, CFG["pricing"])
-    assert p == 70.99 and (p - 35) / p >= 0.40
+    assert p == 66.99 and (p - 35) / p >= 0.30                      # 35*1.9=66.5
     assert scaled(25.99, 1.0, CFG["pricing"]) == 25.99
     assert scaled(25.99, 20 / 25.99, CFG["pricing"]) == 20.99
 

@@ -16,7 +16,7 @@ def price_for(cost, shipping, rules):
     base = float(cost) + float(shipping or 0)
     band = next(b for b in rules["bands"] if base <= b["max_base"])
     price = base * band["multiplier"] + band.get("add", 0)
-    price = max(price, base / (1 - rules["min_margin"]), rules.get("min_price", 0))
+    price = max(price, base / (1 - rules["min_margin"]), rules.get("min_price", 0), band.get("min_price", 0))
     price = _ending(price, rules.get("ending"))
     mult = rules.get("compare_at_multiplier") or 0
     compare = _ending(price * mult, rules.get("ending")) if mult > 1 else None
