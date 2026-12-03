@@ -121,7 +121,8 @@ def test_pricing_bands_and_ending():
     r = CFG["pricing"]
     assert price_for(2.00, 1.00, r) == (11.99, None)
     assert price_for(4.01, 0, r)[0] == 12.99
-    assert price_for(15.01, 0, r)[0] == 35.99
+    assert price_for(15.01, 0, r)[0] == 32.99                        # 25.52+7.10
+    assert price_for(13.14, 0, r)[0] == 29.99 and price_for(150, 0, r)[0] == 235.99
     prices = [price_for(c / 4, 0, r)[0] for c in range(1, 800)]
     assert prices == sorted(prices)                                  # never cheaper when cost rises
     assert scaled(25.99, 1.0, CFG["pricing"]) == 25.99
@@ -196,7 +197,7 @@ def test_build_variable_product_with_seo():
     meta = {m["key"]: m["value"] for m in payload["meta_data"]}
     assert meta["_yoast_wpseo_title"] == SEO["seo_title"] and meta["_yoast_wpseo_focuskw"] == "hero logo tee"
     assert meta["_yoast_wpseo_metadesc"] == SEO["meta_description"]
-    assert {v["regular_price"] for v in variations} == {"17.99", "19.99"}  # 6*2.2+4 -> 17.99; 7*2.2+4 -> 19.99
+    assert {v["regular_price"] for v in variations} == {"16.99", "18.99"}  # 6*2+4 -> 16.99; 7*2+4 -> 18.99
 
 
 def test_build_simple_product_and_sheet_edits():
@@ -679,7 +680,7 @@ def test_evaluate_lists_a_new_find_and_stops_at_duplicates(monkeypatch):
 
     mem = memory()
     row = evaluate(mem)
-    assert row["Price"] == 19.99 and row["Reject"] == "FALSE" and row["Status"] == "NEW"       # (5 + 2) x 2.2 + 4 -> 19.99
+    assert row["Price"] == 18.99 and row["Reject"] == "FALSE" and row["Status"] == "NEW"       # (5 + 2) x 2 + 4 -> 18.99
     assert row["Similar in store"] == '=HYPERLINK("https://x/p/1/","Looks like one you have")' and shown == [["Spiderman Tee"]]
     data = json.loads(row["Data"])
     assert [u for u, _ in data["photos"]] == list(find) and all(len(marks) == 80 for _, marks in data["photos"])
