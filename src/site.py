@@ -32,8 +32,25 @@ class Site:
         found = self._req("GET", "pages", params={"slug": slug, "context": "edit", "status": "publish,draft,private"})
         return found[0] if found else None
 
-    def update(self, page_id, content):
-        return self._req("POST", f"pages/{page_id}", json={"content": content})
+    def update(self, page_id, content, leave_elementor=False):
+        body = {"content": content}
+        if leave_elementor:      # tell Elementor to stop drawing the page, so the new text shows
+            body["meta"] = {"_elementor_edit_mode": ""}
+        return self._req("POST", f"pages/{page_id}", json=body)
+
+
+OLD_PHRASES = ["Khatima", "+91", "5–10 working", "5-10 working", "as a gift", "mark it as", "30%", "[vc_",
+               "support@realinfinitywar.com"]
+
+
+def live_check(link, new_html):
+    """Read the page as a shopper sees it: does it show the new text, and is the old text gone?"""
+    r = requests.get(link, timeout=60, headers={"User-Agent": "Mozilla/5.0", "Cache-Control": "no-cache"},
+                     params={"nocache": "1"})
+    shown = text_of(r.text)
+    marker = text_of(new_html)[:60]
+    left = [p for p in OLD_PHRASES if p in shown]
+    return marker in shown, left
 
 
 def text_of(rendered):
@@ -61,8 +78,12 @@ def main():
                 print(f"  no new text in site/pages/{slug}.html: left as it is")
                 continue
             print(f"  OLD CONTENT OF {slug} (kept in WordPress revisions too):\n{raw}\n  END OLD CONTENT")
-            site.update(page["id"], new.read_text())
+            site.update(page["id"], new.read_text(), leave_elementor=builder == "Elementor")
             print(f"  updated {slug} from site/pages/{slug}.html")
+        if action in ("apply", "verify"):
+            new = PAGES_DIR / f"{slug}.html"
+            shows, left = live_check(page["link"], new.read_text() if new.exists() else "")
+            print(f"  LIVE {slug}: new text showing: {shows}; old text still showing: {left or 'none'}")
 
 
 if __name__ == "__main__":
