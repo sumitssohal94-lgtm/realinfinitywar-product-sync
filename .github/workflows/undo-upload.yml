@@ -1,0 +1,35 @@
+name: Undo an upload
+on:
+  workflow_dispatch:
+    inputs:
+      found:
+        description: "Rows found on this date (YYYY-MM-DD)"
+        required: true
+      keep:
+        description: "Store product IDs to leave alone, comma separated"
+        default: ""
+      apply:
+        description: "Actually trash the products (unticked = list only)"
+        type: boolean
+        default: false
+jobs:
+  undo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m src.undo
+        env:
+          UNDO_FOUND: ${{ inputs.found }}
+          UNDO_KEEP: ${{ inputs.keep }}
+          UNDO_APPLY: ${{ inputs.apply && '1' || '' }}
+          WC_URL: ${{ vars.WC_URL }}
+          WC_KEY: ${{ secrets.WC_KEY }}
+          WC_SECRET: ${{ secrets.WC_SECRET }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SHEET_ID: ${{ vars.SHEET_ID }}
