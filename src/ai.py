@@ -276,6 +276,10 @@ def theme_note(theme):
         return ""
     strict = (" Be strict: other characters who merely appear in the same film or comics do NOT qualify on "
               "their own; the product must itself show or name one of the above." if theme.get("strict") else "")
+    if theme.get("exclusive"):
+        strict += (" The product must show ONLY these: if any other superhero or character from outside this list is "
+                   "also on it (a team print, a crossover, an Avengers group), it is off theme. List every character "
+                   "you can see in \"characters\".")
     return (f"THEME OF THIS SEARCH: {theme['name']}. It covers: {', '.join(theme['characters'])}. "
             "A product is on theme only if its design clearly shows or names one of these." + strict +
             " Generic, unrelated or other-franchise merchandise is off theme.\n\n")

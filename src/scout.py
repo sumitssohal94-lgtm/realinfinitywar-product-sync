@@ -59,6 +59,12 @@ def variant_summary(skus):
     return "; ".join(f"{n}: {', '.join(sorted(v)[:12])}" for n, v in names.items())
 
 
+def other_characters(theme, characters):
+    """Characters on the product from outside the theme: for themes that must show nothing else."""
+    allowed = [k.lower() for k in theme.get("keywords", []) + theme.get("also_allowed", [])]
+    return [c for c in characters if c and not any(a in c.lower() for a in allowed)]
+
+
 def run_settings(cfg):
     """Settings for this run: what you asked for in chat wins over config.yaml."""
     search = cfg["search"]
@@ -219,6 +225,11 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
         if not any(k.lower() in where for k in theme["keywords"]):
             vision["on_theme"] = False
             vision["theme_reason"] = f"nothing on it names {', '.join(theme['keywords'])}"
+    if theme and vision["on_theme"] and theme.get("exclusive"):
+        others = other_characters(theme, vision.get("raw_characters") or [])
+        if others:
+            vision["on_theme"] = False
+            vision["theme_reason"] = f"also shows {', '.join(others[:3])}"
     if theme and not vision["on_theme"]:
         raise Skip("off theme", vision["theme_reason"] or f"not {theme['name']}")
     if vision["fit_score"] < f["min_fit_score"]:

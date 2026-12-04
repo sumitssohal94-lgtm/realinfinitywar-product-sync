@@ -175,3 +175,16 @@ themes:
                  Abby, Baby Saja, Mystery Saja, Romance Saja, Derpy the tiger, Sussie the bird, Gwi-Ma, Celine, Bobby]
     strict: true
     keywords: [demon hunter, huntrix, huntr/x, huntr x, saja, rumi, mira, zoey, jinu, derpy, sussie, gwi-ma, kpop demon, k-pop demon]
+  spiderman:
+    name: Spider-Man
+    tag: Spider-Man
+    # Only Spider-Man (and his Spider-Verse versions). A product that also shows another superhero
+    # (Avengers group prints, crossovers with Iron Man, Batman...) is off theme. His own villains
+    # and supporting cast may appear alongside him.
+    characters: [Spider-Man / Peter Parker, Miles Morales, Spider-Gwen / Ghost-Spider, other Spider-Verse Spider-Men,
+                 "Spider-Man's villains and supporting cast, only alongside Spider-Man"]
+    strict: true
+    exclusive: true
+    keywords: [spider-man, spiderman, spider man, spidey, miles morales, spider-gwen, ghost-spider, spider-verse, peter parker]
+    also_allowed: [venom, carnage, green goblin, goblin, doctor octopus, doc ock, mysterio, sandman, vulture, lizard,
+                   kraven, electro, rhino, scorpion, mary jane, aunt may, spider-punk, spider-ham, gwen stacy, spider]
