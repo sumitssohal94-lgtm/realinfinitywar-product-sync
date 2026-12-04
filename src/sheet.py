@@ -262,6 +262,15 @@ class Sheet:
                  for name, value in fields.items()]
         self.review.batch_update(cells, value_input_option="USER_ENTERED")
 
+    def replace_tab(self, title, rows):
+        """Write a small report tab from scratch."""
+        try:
+            ws = self.book.worksheet(title)
+            ws.clear()
+        except gspread.WorksheetNotFound:
+            ws = self.book.add_worksheet(title=title, rows=max(len(rows) + 10, 50), cols=max(len(rows[0]), 5))
+        ws.update(values=rows, range_name="A1")
+
     def log(self, job, message):
         stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
         print(f"[{job}] {message}")
@@ -278,6 +287,9 @@ class DrySheet:
 
     def __init__(self, real=None):
         self.real = real
+
+    def replace_tab(self, title, rows):
+        print(f"(test run: {title} tab not written, {len(rows) - 1} lines)")
 
     def rows(self):
         return self.real.rows() if self.real else []

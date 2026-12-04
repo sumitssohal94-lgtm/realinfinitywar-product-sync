@@ -10,13 +10,34 @@ from . import ai
 from .aliexpress import (AliExpress, parse_freight, parse_product, parse_search,
                          pick_shipping, select_skus)
 from .auth import ensure_token
-from .catalog import Catalog, term_name
+from .catalog import tag_key, Catalog, term_name
 from .dedupe import PER_FIND, Memory, history_line, row_code
 from .ids import product_code
 from .pricing import margin, price_for
 from .sheet import DrySheet, Sheet
 from .util import dump_debug, env, load_config, shape, sheet_text, to_float
 from .woo import Woo
+
+
+def current_theme(cfg):
+    """The theme this search is for (THEME env, a key of themes: in config.yaml), or None."""
+    name = (env("THEME", required=False) or "").strip()
+    if not name:
+        return None
+    themes = cfg.get("themes") or {}
+    theme = themes.get(name) or next((t for k, t in themes.items() if k.lower() == name.lower()), None)
+    if not theme:
+        raise SystemExit(f"Unknown theme {name!r}; known: {', '.join(themes) or 'none'}")
+    return theme
+
+
+def status_for(vision, new_tags):
+    """NEW when the product can go up as it is; otherwise what has to be decided first."""
+    if vision["category_fit"] == "none" or not vision["categories"]:
+        return f"NEEDS CATEGORY: {vision['suggested_category'] or '?'}"
+    if new_tags:
+        return "NEW (new tags: " + ", ".join(new_tags) + ")"
+    return "NEW"
 
 
 class Skip(Exception):
@@ -190,9 +211,17 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
         raise Skip("shown to you before", f"same picture as {match['name'][:60]!r}")
 
     # Step 1 (cheap): photos, fit, categories and tags.
-    vision = ai.inspect_photos(api_key, cfg, p["title"], variants, price, catalog, loaded, design)
+    theme = current_theme(cfg)
+    vision = ai.inspect_photos(api_key, cfg, p["title"], variants, price, catalog, loaded, design, theme)
+    vision = {"category_fit": "good", "suggested_category": "", "on_theme": True, "theme_reason": "", **vision}
+    if theme and not vision["on_theme"]:
+        raise Skip("off theme", vision["theme_reason"] or f"not {theme['name']}")
     if vision["fit_score"] < f["min_fit_score"]:
         raise Skip("low fit score", f"fit {vision['fit_score']}: {vision['fit_reason']}")
+    if theme:
+        vision["tags"] = list(dict.fromkeys(vision["tags"] + [theme["tag"]]))
+    known_tags = {tag_key(t) for t in catalog.tags}
+    new_tags = [t for t in vision["tags"] if tag_key(t) not in known_tags]
     clean = vision["clean_images"]
     gallery = [u for u in clean if u in design_images] + [u for u in clean if u in p["images"]]
     gallery = list(dict.fromkeys(gallery))[: cfg["images"]["max_gallery"]]
@@ -235,6 +264,8 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
         "mpn": product_code(cfg, pid, design["values"] if design else ()),
         "replaces": memory.ignore_ids and sorted(memory.ignore_ids) or None, "shipping": ship["fee"], "ship_method": ship["method"], "ship_days": ship["days"],
         "suggested_price": price, "cost_snapshot": cheapest["price"], "categories": vision["categories"],
+        "theme": theme["name"] if theme else None, "new_tags": new_tags,
+        "needs_category": vision["suggested_category"] if vision["category_fit"] == "none" else None,
         "gallery": gallery, "variant_images": clean_variants, "alts": alts, "seo": seo,
         "photos": [[photo["url"], " ".join(photo["prints"])] for photo in main_photos],
     }
@@ -245,7 +276,7 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
     return {
         "Approve": "TRUE" if auto else "FALSE",
         "Reject": "FALSE",
-        "Status": "NEW",
+        "Status": status_for(vision, new_tags),
         "Image": f'=IMAGE("{gallery[0]}")',
         "Title": sheet_text(seo["title"]),
         "Design": sheet_text(design["name"]) if design else "",
@@ -273,6 +304,34 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
     }
 
 
+def gap_report(sheet):
+    """What has to be decided before the waiting rows can go up: categories to create, new tags
+    to approve, and products dropped as off theme. Written to the Gaps tab and printed."""
+    cats, tags, off = {}, {}, []
+    for n, r in sheet.rows():
+        status = r["Status"].strip()
+        if status.upper().startswith("DROPPED: OFF THEME"):
+            off.append((n, r["Title"], status))
+            continue
+        if not waiting(r) or not r["Data"]:
+            continue
+        data = json.loads(r["Data"])
+        if data.get("needs_category"):
+            cats.setdefault(data["needs_category"], []).append(n)
+        for t in data.get("new_tags") or []:
+            tags.setdefault(t, []).append(n)
+    rows = [["What", "Name", "Products", "Rows", "Your decision"]]
+    rows += [["New category", c, len(v), ", ".join(map(str, v[:25])), ""] for c, v in sorted(cats.items(), key=lambda x: -len(x[1]))]
+    rows += [["New tag", t, len(v), ", ".join(map(str, v[:25])), ""] for t, v in sorted(tags.items(), key=lambda x: -len(x[1]))]
+    rows += [["Dropped: off theme", title[:80], 1, str(n), ""] for n, title, _ in off]
+    sheet.replace_tab("Gaps", rows)
+    print(f"GAPS: {len(cats)} new categories, {len(tags)} new tags, {len(off)} off-theme rows")
+    for c, v in cats.items():
+        print(f"  category {c}: {len(v)} products")
+    for t, v in tags.items():
+        print(f"  tag {t}: {len(v)} products")
+
+
 def warn_about_approved(sheet, memory):
     """Rows you ticked Approve on aren't re-done, but if the store already shows the same picture
     the row says so, before you ask for the upload. (The upload would refuse it as well.)"""
@@ -292,7 +351,7 @@ def warn_about_approved(sheet, memory):
 def waiting(row):
     """A Review row that is still yours to decide: not ticked, not uploaded."""
     status = row["Status"].strip().upper()
-    return bool(row["Product ID"]) and (status == "NEW" or status.startswith("DROPPED")) \
+    return bool(row["Product ID"]) and (status.startswith(("NEW", "NEEDS CATEGORY", "DROPPED"))) \
         and row["Approve"].upper() != "TRUE" and row.get("Reject", "").upper() != "TRUE"
 
 
@@ -325,7 +384,8 @@ def run(cfg, sheet):
     warn_about_approved(sheet, memory)
     api_key = env("ANTHROPIC_API_KEY")
     if refreshing:
-        return refresh(cfg, sheet, ae, catalog, memory, api_key)
+        refresh(cfg, sheet, ae, catalog, memory, api_key)
+        return gap_report(sheet)
     listing = env("LISTING", required=False)
     if listing:
         return one_listing(cfg, sheet, ae, catalog, memory, api_key, listing)

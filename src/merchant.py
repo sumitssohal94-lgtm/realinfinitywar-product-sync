@@ -74,7 +74,7 @@ def meta(obj, key):
 def read_store(woo, limit=0):
     """Published products with their variations."""
     fields = ("id,name,permalink,status,type,sku,price,regular_price,sale_price,on_sale,stock_status,"
-              "catalog_visibility,description,short_description,images,categories,attributes,meta_data")
+              "catalog_visibility,description,short_description,images,categories,tags,attributes,meta_data")
     products, page = [], 1
     while True:
         batch = woo._req("GET", "products", params={"per_page": 100, "page": page, "status": "publish", "_fields": fields})
@@ -159,6 +159,10 @@ def build_items(cfg, store, paths):
             "condition": "NEW",
             "product_types": [c for c in cat_paths if c][:10],
         }
+        theme_tags = {(t.get("tag") or "").lower() for t in (cfg.get("themes") or {}).values()}
+        campaign = next((html.unescape(t["name"]) for t in p.get("tags") or [] if html.unescape(t["name"]).lower() in theme_tags), None)
+        if campaign:
+            base["custom_label_0"] = campaign[:100]
         if g.get("age_group"):
             base["age_group"] = AGE[g["age_group"]]
             base["gender"] = GENDER[g["gender"]]

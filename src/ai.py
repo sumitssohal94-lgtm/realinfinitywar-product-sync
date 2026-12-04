@@ -38,7 +38,7 @@ STORE CATEGORIES (copy a whole line exactly):
 TAGS THE STORE ALREADY USES (reuse the exact spelling whenever one applies):
 {store_tags}
 
-{design_note}The product photos follow, numbered. Judge each photo:
+{theme_note}{design_note}The product photos follow, numbered. Judge each photo:
 - "clean": a plain product photo. A design printed ON the product is fine.
 - "watermark": a store name, URL or logo added on top of the photo
 - "text_overlay": sales text, badges, arrows or callouts added to the photo
@@ -52,7 +52,11 @@ Reply with JSON only, no other text:
  "fit_score": 0-10 (how well it suits this store and would sell there),
  "fit_reason": "one short sentence",
  "brand_risk": "low | medium | high (does it use a famous brand or character, which may need a licence?)",
- "categories": ["the one line from the category list that fits best, as specific as possible. For an adult item that suits anyone, give its Men line and its Women line; add a Kids line only if it is also made for children. [] if nothing fits"],
+ "categories": ["the one line from the category list whose name describes THIS kind of product, as specific as possible (a mask goes in a mask category, not a costume-set one; a pin in a pin category, not keychains). For an adult item that suits anyone, give its Men line and its Women line; add a Kids line only if it is also made for children. [] if no line names this kind of product"],
+ "category_fit": "good (a listed line names this kind of product) | none (no line does)",
+ "suggested_category": "when category_fit is none: the new category the store should create, as 'Parent > Child' using an existing parent when one suits, for example 'Accessories > Masks'; otherwise \"\"",
+ "on_theme": "true | false: only when a THEME is given above, does the product clearly feature one of its characters, teams or its film? Otherwise true",
+ "theme_reason": "one short sentence when on_theme is false, else \"\"",
  "universes": ["each franchise it belongs to: MARVEL, DC, or another one by name (for example Star Wars). Both, when it mixes characters from both. [] if none"],
  "teams": ["up to 2 teams or groups its characters are best known for, for example Avengers, Justice League, X-MEN, Guardians Of The Galaxy, Suicide Squad. [] if none"],
  "characters": ["each character shown or named, by the name fans use, for example Spiderman, Iron Man, Harley Quinn. A character's emblem or costume counts. Only characters you are sure of. [] if none"],
@@ -79,6 +83,7 @@ PHOTOS TO CAPTION:
 RULES
 - Use only facts given above. Never invent materials, sizes or features.
 - When characters were seen in the photos, the title and SEO title name the main one the way fans search for it (for example "Spider-Man Keychain", not "Spider Keychain").
+- The title starts with the character and the plain everyday name of the product type ("Spider-Man Cosplay Mask", "Doctor Doom Action Figure"), then 1-2 details that set this design apart (print, colour, size). Use the word shoppers use: a mask is a "mask", never a "head cover" or "headgear"; a figure is a "figure". At most 70 characters. No supplier phrases ("full head cover", "for fans", "hot sale", "gift for").
 - Never write "official", "licensed" or "authentic". No shipping, delivery, price or discount claims. Never mention the supplier or marketplace.
 - Natural American English. No ALL CAPS, no keyword stuffing, no seller jargon ("2026 new hot sale").
 - Pick ONE focus keyword: the 2-4 word phrase a shopper would type into Google to find exactly this product. Use it in the title, SEO title, meta description, slug, first sentence of the description and the first photo caption. Elsewhere use natural variations.
@@ -86,7 +91,7 @@ RULES
 Reply with JSON only, no other text:
 {{
  "focus_keyword": "lowercase, 2-4 words",
- "title": "product name, 45-70 characters, Title Case, leads with the focus keyword, then 1-2 distinguishing details",
+ "title": "product name, 40-70 characters, Title Case: character + plain product type first, then 1-2 distinguishing details",
  "seo_title": "at most {title_max} characters, focus keyword near the start, no store name",
  "meta_description": "140-{meta_max} characters, contains the focus keyword once, one concrete detail, ends with a short call to action",
  "slug": "3-6 lowercase words joined by hyphens, contains the focus keyword",
@@ -223,6 +228,10 @@ def _strings(value, limit):
     return [v for v in value if isinstance(v, str) and v.strip()][:limit]
 
 
+def _truthy(value):
+    return str(value).strip().lower() not in ("false", "no", "0", "none", "")
+
+
 def normalize_vision(raw, sent, catalog, cfg):
     rules = cfg.get("tags") or {}
     picked = _strings(raw.get("categories"), 6) or _strings(raw.get("category"), 1)
@@ -252,10 +261,22 @@ def normalize_vision(raw, sent, catalog, cfg):
         "clean_images": clean,
         "shows": {u: shows.get(u, "") for u in clean},
         "photos_checked": len(sent),
+        "category_fit": "none" if str(raw.get("category_fit", "")).lower().startswith("none") or not picked else "good",
+        "suggested_category": _trim(raw.get("suggested_category"), 80),
+        "on_theme": _truthy(raw.get("on_theme", True)),
+        "theme_reason": _trim(raw.get("theme_reason"), 160),
     }
 
 
-def inspect_photos(api_key, cfg, title, variants, price, catalog, loaded, design=None):
+def theme_note(theme):
+    if not theme:
+        return ""
+    return (f"THEME OF THIS SEARCH: {theme['name']}. It covers: {', '.join(theme['characters'])}. "
+            "A product is on theme only if its design clearly shows or names one of these. Generic, "
+            "unrelated or other-franchise merchandise (anime, games, music, other films) is off theme.\n\n")
+
+
+def inspect_photos(api_key, cfg, title, variants, price, catalog, loaded, design=None, theme=None):
     """loaded: the photos from load_photos(). design: when the listing was split, the one design
     this product is; photos of the other designs are then left out."""
     note = ""
@@ -265,7 +286,7 @@ def inspect_photos(api_key, cfg, title, variants, price, catalog, loaded, design
                 "characters for this design alone. A photo showing only other designs is \"other_design\"; "
                 "a photo showing several designs side by side is \"collage\".\n\n")
     content = [{"type": "text", "text": VISION_PROMPT.format(
-        design_note=note,
+        design_note=note, theme_note=theme_note(theme),
         store=_store(cfg), title=title, variants=variants or "none", price=price,
         categories="\n".join(catalog.paths) or "(none)",
         store_tags=", ".join(catalog.tags_in_use[:150]) or "(none yet)",

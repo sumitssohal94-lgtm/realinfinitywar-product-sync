@@ -17,6 +17,9 @@ on:
         description: "No new search: re-check the products still waiting in the sheet with the current rules"
         type: boolean
         default: false
+      theme:
+        description: "Theme from config.yaml (e.g. doomsday): drops off-theme products and adds the theme tag"
+        required: false
       listing:
         description: "Instead of searching: check this one AliExpress product ID (even if suggested before)"
         required: false
@@ -47,6 +50,7 @@ jobs:
       SHEET_ID: ${{ vars.SHEET_ID }}
       GH_TOKEN: ${{ secrets.GH_PAT }}
       RUN_QUERIES: ${{ inputs.queries }}
+      THEME: ${{ inputs.theme }}
       LISTING: ${{ inputs.listing }}
       SPLIT_BY: ${{ inputs.split_by }}
       REPLACES: ${{ inputs.replaces }}

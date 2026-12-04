@@ -872,7 +872,7 @@ def test_a_listing_with_several_prints_becomes_one_row_per_design(monkeypatch):
         {"name": "Venom print", "values": ["Venom"]}]))
     seen_designs = []
 
-    def inspect(api_key, cfg, title, variants, price, catalog, loaded, design=None):
+    def inspect(api_key, cfg, title, variants, price, catalog, loaded, design=None, theme=None):
         seen_designs.append((design["name"], [p["url"] for p in loaded][:2], variants))
         if design["name"] == "Venom print":
             raise scout.Skip("low fit score", "fit 2")

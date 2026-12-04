@@ -149,3 +149,15 @@ site:
   # WP_APP_PASSWORD secret. Used to update your store's own pages.
   wp_user: realinfinitywar
   pages: [contact-us, shipping-policy, return-refunds, about-us, terms-of-service, privacy-policy, faqs, careers]
+
+# Themed searches (find-products "theme" input). Every product must clearly feature one of the
+# characters; it gets the theme's tag, and the Google feed carries that tag as a custom label.
+themes:
+  doomsday:
+    name: Avengers Doomsday
+    tag: Avengers Doomsday
+    characters: [Doctor Doom, Fantastic Four, Mister Fantastic, Invisible Woman, Human Torch, The Thing,
+                 Silver Surfer, Galactus, X-Men, Wolverine, Magneto, Cyclops, Gambit, Mystique, Professor X,
+                 Storm, Rogue, Beast, Nightcrawler, Thor, Loki, Captain America, Sam Wilson, Falcon,
+                 Winter Soldier, Bucky Barnes, Ant-Man, Shuri, Black Panther, Namor, Thunderbolts, Yelena Belova,
+                 Avengers, Spider-Man, Deadpool]

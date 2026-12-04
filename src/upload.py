@@ -188,6 +188,14 @@ def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(),
 
 def upload_row(cfg, ae, woo, catalog, row, memory=None):
     data = json.loads(row["Data"])
+    # Nothing goes up into a category or with tags you haven't agreed to.
+    if row["Status"].strip().upper().startswith("NEEDS CATEGORY"):
+        return {"Status": row["Status"].strip().split(" (")[0] + " (create it, then refresh)"}
+    approved = {tag_key(t) for t in (cfg.get("tags") or {}).get("approved_new") or []}
+    store_tags = {tag_key(t) for t in catalog.tags}
+    pending = [t for t in data.get("new_tags") or [] if tag_key(t) not in store_tags | approved]
+    if pending:
+        return {"Status": "NEW (new tags: " + ", ".join(pending) + ") - waiting for your OK on these tags"}
     store = cfg["store"]
     p = parse_product(ae.product_get(data["product_id"], store["ship_to_country"], store["currency"], store["language"]))
     skus = design_skus(select_skus(p["skus"], cfg), data.get("design"))
@@ -252,7 +260,8 @@ def main():
     note_review(sheet)                  # rows ticked Reject leave Review and are remembered
     todo = [(n, r) for n, r in sheet.rows()
             if r["Approve"].upper() == "TRUE" and r["Reject"].upper() != "TRUE"
-            and r["Status"].strip().upper() in READY and r["Data"]]
+            and (r["Status"].strip().upper() in READY or r["Status"].strip().upper().startswith(("NEW", "NEEDS CATEGORY")))
+            and r["Data"]]
     if not todo:
         print("Nothing approved to upload.")
         return
