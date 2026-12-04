@@ -178,13 +178,14 @@ themes:
   spiderman:
     name: Spider-Man
     tag: Spider-Man
-    # Only Spider-Man (and his Spider-Verse versions). A product that also shows another superhero
-    # (Avengers group prints, crossovers with Iron Man, Batman...) is off theme. His own villains
-    # and supporting cast may appear alongside him.
+    # Spider-Man, his Spider-Verse versions and his villains. A product that also shows a superhero
+    # from outside Spider-Man's world (Avengers group prints, crossovers with Iron Man, Batman...) is off theme.
     characters: [Spider-Man / Peter Parker, Miles Morales, Spider-Gwen / Ghost-Spider, other Spider-Verse Spider-Men,
-                 "Spider-Man's villains and supporting cast, only alongside Spider-Man"]
+                 "Spider-Man villains: Venom, Carnage, Green Goblin, Doctor Octopus, Mysterio, Sandman, Vulture, Lizard,
+                 Kraven, Electro, Rhino, Scorpion, Sinister Six", "Spider-Man's supporting cast: Mary Jane, Aunt May, Gwen Stacy"]
     strict: true
     exclusive: true
-    keywords: [spider-man, spiderman, spider man, spidey, miles morales, spider-gwen, ghost-spider, spider-verse, peter parker]
-    also_allowed: [venom, carnage, green goblin, goblin, doctor octopus, doc ock, mysterio, sandman, vulture, lizard,
-                   kraven, electro, rhino, scorpion, mary jane, aunt may, spider-punk, spider-ham, gwen stacy, spider]
+    keywords: [spider-man, spiderman, spider man, spidey, miles morales, spider-gwen, ghost-spider, spider-verse, peter parker,
+               venom, carnage, green goblin, doctor octopus, doc ock, mysterio, sandman, vulture, lizard, kraven,
+               electro, rhino, scorpion, sinister six]
+    also_allowed: [goblin, octopus, mary jane, aunt may, gwen stacy, spider-punk, spider-ham, spider]
