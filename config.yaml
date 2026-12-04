@@ -189,3 +189,13 @@ themes:
                venom, carnage, green goblin, doctor octopus, doc ock, mysterio, sandman, vulture, lizard, kraven,
                electro, rhino, scorpion, sinister six]
     also_allowed: [goblin, octopus, mary jane, aunt may, gwen stacy, spider-punk, spider-ham, spider]
+  minions:
+    name: Minions
+    tag: Minions
+    # Minions and the Despicable Me films. A product showing characters from another franchise is off theme.
+    characters: [Minions (Bob, Kevin, Stuart, Dave, Otto and the others), Evil / Purple Minions, Gru, Agnes, Edith, Margo,
+                 Dr. Nefario, Vector, "Despicable Me or Minions film name or logo"]
+    strict: true
+    exclusive: true
+    keywords: [minion, despicable me, gru]
+    also_allowed: [bob, kevin, stuart, dave, otto, agnes, edith, margo, nefario, vector, banana]
