@@ -260,6 +260,8 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
 
     # Step 2 (only for products that passed): SEO copy.
     seo = ai.write_seo(api_key, cfg, p["title"], variants, p["specs"], vision, gallery + clean_variants)
+    if theme and theme.get("keywords") and not any(k.lower() in seo["title"].lower() for k in theme["keywords"]):
+        raise Skip("off theme", f"its title names no {theme['name']} character: {seo['title'][:80]}")
     alts = seo.pop("alts")
     seo["tags"] = vision["tags"]
 
