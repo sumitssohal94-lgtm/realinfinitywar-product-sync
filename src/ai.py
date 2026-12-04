@@ -57,6 +57,7 @@ Reply with JSON only, no other text:
  "suggested_category": "when category_fit is none: the new category the store should create, as 'Parent > Child' using an existing parent when one suits, for example 'Accessories > Masks'; otherwise \"\"",
  "on_theme": "true | false: only when a THEME is given above, does the product clearly feature one of its characters, teams or its film? Otherwise true",
  "theme_reason": "one short sentence when on_theme is false, else \"\"",
+ "theme_evidence": "when on_theme is true: exactly what on the product shows the theme (for example 'Doctor Doom mask printed on the front'); else \"\"",
  "universes": ["each franchise it belongs to: MARVEL, DC, or another one by name (for example Star Wars). Both, when it mixes characters from both. [] if none"],
  "teams": ["up to 2 teams or groups its characters are best known for, for example Avengers, Justice League, X-MEN, Guardians Of The Galaxy, Suicide Squad. [] if none"],
  "characters": ["each character shown or named, by the name fans use, for example Spiderman, Iron Man, Harley Quinn. A character's emblem or costume counts. Only characters you are sure of. [] if none"],
@@ -265,6 +266,8 @@ def normalize_vision(raw, sent, catalog, cfg):
         "suggested_category": _trim(raw.get("suggested_category"), 80),
         "on_theme": _truthy(raw.get("on_theme", True)),
         "theme_reason": _trim(raw.get("theme_reason"), 160),
+        "theme_evidence": _trim(raw.get("theme_evidence"), 160),
+        "raw_characters": _strings(raw.get("characters"), 8),
     }
 
 

@@ -214,6 +214,11 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
     theme = current_theme(cfg)
     vision = ai.inspect_photos(api_key, cfg, p["title"], variants, price, catalog, loaded, design, theme)
     vision = {"category_fit": "good", "suggested_category": "", "on_theme": True, "theme_reason": "", **vision}
+    if theme and vision["on_theme"] and theme.get("keywords"):
+        where = " ".join([p["title"], vision.get("theme_evidence", ""), " ".join(vision.get("raw_characters") or [])]).lower()
+        if not any(k.lower() in where for k in theme["keywords"]):
+            vision["on_theme"] = False
+            vision["theme_reason"] = f"nothing on it names {', '.join(theme['keywords'])}"
     if theme and not vision["on_theme"]:
         raise Skip("off theme", vision["theme_reason"] or f"not {theme['name']}")
     if vision["fit_score"] < f["min_fit_score"]:

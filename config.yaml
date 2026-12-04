@@ -162,4 +162,7 @@ themes:
     # name/logo is on the product.
     characters: [Doctor Doom, Victor Von Doom, Latveria, "the Avengers: Doomsday film name or logo"]
     strict: true
+    # A product only counts when one of these words is on it: in a character the photos show,
+    # the supplier title or the AI's stated evidence. Stops the AI waving through unrelated items.
+    keywords: [doom, latveria, doomsday]
     character_tag: Doctor Doom
