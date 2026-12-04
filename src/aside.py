@@ -16,13 +16,20 @@ STORE_STYLE = re.compile(r"marvel|avenger|spider|iron man|hulk|thor|loki|captain
                          r"harley|wonder woman|flash|aquaman|justice league|shield|infinity", re.I)
 
 
+# The 19 products that qualified for Doomsday on 4 Dec: if you rejected any, that was your call.
+DOOMSDAY_LIST = ['Magneto Action Figure with Cape and Purp', 'Thor Action Figure with Black Cape and G', 'Shang-Chi Action Figure, 1/10 Scale with', 'Bucky Barnes Action Figure Black Tactica', 'Beast Action Figure 1/10 Scale Avengers', 'Captain America Action Figure, 1/10 Scal', 'Thor Action Figure with Black Armor and', 'Gambit Action Figure 1/10 Scale with Tre', 'Doctor Doom Action Figure with Green Cap', 'Magneto Action Figure Avengers Doomsday', 'Doctor Doom Mask with Green Hood, Silver', 'Doctor Doom T-Shirt Oversized Black Tee', 'Doctor Doom T-Shirt Oversized Black Tee', 'Doctor Doom Hoodie Washed Oversized with', 'Doctor Doom Mask Silver Riveted Armor Pl', 'Doctor Doom Action Figure 34cm with Silv', 'Doctor Doom Canvas Print Retro Avengers', 'Doctor Doom Minifigure with Green Cloak', 'Doctor Doom Action Figure with Green Ene']
+
+
 def migrate(sheet, since):
     history = sheet.history()
     photos = {}
     for h in history:
         if h["Event"] == "SUGGESTED" and h.get("Photos"):
             photos.setdefault(h["Product ID"].lstrip("'"), h["Photos"].split()[0])
-    picked = [h for h in history if h["Event"] == "REJECTED" and h["When (UTC)"] >= since]
+    # Your own rejections of products that did qualify stay rejected.
+    keep = [t.lower()[:30] for t in DOOMSDAY_LIST]
+    picked = [h for h in history if h["Event"] == "REJECTED" and h["When (UTC)"] >= since
+              and not any(h["Title"].lstrip("'").lower().startswith(k) for k in keep)]
     if not picked:
         print("Nothing to move")
         return
