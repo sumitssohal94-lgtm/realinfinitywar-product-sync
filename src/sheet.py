@@ -176,6 +176,7 @@ class Sheet:
         used, _ = self._product_rows()
         start = max(used, default=1) + 1
         end = start + len(rows) - 1
+        self.review = self.book.worksheet(self.review.title)      # the grid may have shrunk since we opened it
         if end > self.review.row_count:
             self.review.add_rows(end - self.review.row_count)
         values = [[r.get(h, "") for h in HEADERS] for r in rows]
