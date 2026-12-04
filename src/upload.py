@@ -9,7 +9,7 @@ from .aliexpress import AliExpress, parse_product, select_skus
 from .auth import ensure_token
 from .catalog import (Catalog, canonical_tags, match_categories, split_categories,
                       split_tags, tag_key)
-from .dedupe import PER_FIND, Memory, note_review
+from .dedupe import history_line, row_code, PER_FIND, Memory, note_review
 from .ids import google_fields, google_meta, product_code, variant_code
 from .pricing import price_for, scaled
 from .sheet import Sheet
@@ -201,10 +201,15 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
     p = parse_product(ae.product_get(data["product_id"], store["ship_to_country"], store["currency"], store["language"]))
     skus = design_skus(select_skus(p["skus"], cfg), data.get("design"))
     if not skus:
-        return {"Status": "SKIPPED: out of stock on AliExpress" + (" (this design)" if data.get("design") else "")}
+        return {"Status": "OUT OF STOCK", "remove": True}
     cheapest = min(s["price"] for s in skus)
-    limit = data["cost_snapshot"] * (1 + cfg["pricing"]["cost_increase_tolerance"])
-    if cheapest > limit:
+    # A cost change only needs you when your price would no longer keep the minimum margin.
+    try:
+        price = float(str(row.get("Price", "")).replace("$", "").replace(",", "").strip() or data.get("suggested_price") or 0)
+    except ValueError:
+        price = float(data.get("suggested_price") or 0)
+    base = cheapest + float(data.get("shipping") or 0)
+    if price and (price - base) / price < cfg["pricing"]["min_margin"]:
         return {"Status": f"CHECK: AliExpress price rose from {data['cost_snapshot']:.2f} to {cheapest:.2f}. "
                           f"Adjust Price if needed, then set Status to RETRY."}
 
@@ -273,16 +278,24 @@ def main():
     memory = Memory(env("WC_URL"), woo.all_products(), catalog)
     memory.load_store(sheet)
     done = failed = 0
+    gone = []
     for n, row in todo:
         sheet.set(n, {"Status": "UPLOADING"})
         try:
             result = upload_row(cfg, ae, woo, catalog, row, memory)
+            if result.pop("remove", False):           # out of stock: off the list, noted in History
+                gone.append((n, row))
+                print(f"Row {n}: out of stock on AliExpress, removed from the sheet")
+                continue
             done += result["Status"].startswith("UPLOADED")
         except Exception as e:
             failed += 1
             result = {"Status": f"ERROR: {str(e)[:250]}. Set Status to RETRY to try again."}
         sheet.set(n, result)
         print(f"Row {n}: {result['Status']}")
+    if gone:
+        sheet.add_history([history_line("OUT OF STOCK", r["Product ID"].lstrip("'"), r["Title"], code=row_code(r)) for _, r in gone])
+        sheet.remove_review_rows([n for n, _ in gone])
     plugin = woo.seo_plugin()
     seo_note = f"SEO fields written for {plugin}" if plugin in SEO_KEYS else "no SEO plugin found, so only titles, descriptions and alt text were set"
     sheet.log("upload", f"{len(todo)} approved rows: {done} uploaded, {failed} errors ({seo_note})")
