@@ -1,9 +1,0 @@
-name: Probe AliExpress search page
-on: workflow_dispatch
-jobs:
-  p:
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          curl -sL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36" "https://www.aliexpress.com/w/wholesale-spiderman-mug.html?page=1" -o p.html
-          wc -c p.html; grep -oE '(item/|"productId":"?)[0-9]{13,17}' p.html | sort -u | wc -l; grep -ciE 'captcha|punish' p.html
