@@ -54,7 +54,11 @@ def migrate(sheet, since):
 
 def bring_back(cfg, sheet, ae, catalog, memory, api_key):
     from .scout import evaluate
-    ticked = [(n, r) for n, r in sheet.set_aside_rows() if r["Bring back"].upper() == "TRUE"]
+    action = env("ASIDE_ACTION", required=False) or ""
+    match = action.split(":", 1)[1] if ":" in action else ""   # "bring:<words>": also rows whose title matches
+    pattern = re.compile(match, re.I) if match else None
+    ticked = [(n, r) for n, r in sheet.set_aside_rows()
+              if r["Bring back"].upper() == "TRUE" or (pattern and pattern.search(r["Title"]))]
     if not ticked:
         print("No rows ticked Bring back")
         return

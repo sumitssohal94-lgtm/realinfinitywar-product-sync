@@ -166,3 +166,12 @@ themes:
     # the supplier title or the AI's stated evidence. Stops the AI waving through unrelated items.
     keywords: [doom, latveria, doomsday]
     character_tag: Doctor Doom
+  kpop:
+    name: KPop Demon Hunters
+    tag: KPop Demon Hunters
+    # Only products about the KPop Demon Hunters film: its characters (HUNTR/X: Rumi, Mira, Zoey;
+    # Saja Boys: Jinu and the band; Derpy the tiger, Sussie the bird) or its name/logo.
+    characters: [KPop Demon Hunters film name or logo, HUNTR/X (Huntrix), Rumi, Mira, Zoey, Saja Boys, Jinu,
+                 Abby, Baby Saja, Mystery Saja, Romance Saja, Derpy the tiger, Sussie the bird, Gwi-Ma, Celine, Bobby]
+    strict: true
+    keywords: [demon hunter, huntrix, huntr/x, huntr x, saja, rumi, mira, zoey, jinu, derpy, sussie, gwi-ma, kpop demon, k-pop demon]
