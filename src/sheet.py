@@ -1,5 +1,6 @@
 """The Google Sheet where suggestions are reviewed and approved."""
 import json
+import time
 from datetime import datetime, timezone
 
 import gspread
@@ -20,6 +21,8 @@ WIDTHS = {"Image": 110, "Title": 260, "AI note": 220, "SEO title": 260, "Meta de
 HISTORY = ["When (UTC)", "Event", "Product ID", "Title", "AliExpress", "Photo fingerprints", "Photos", "Code"]
 # Fingerprints of the photos of the products already in the store (hidden tab).
 INDEX = ["Product", "Name", "Link", "Photos", "Fingerprints"]
+# Products kept out of a themed list but worth keeping for later; tick Bring back to re-check them.
+ASIDE = ["Bring back", "Image", "Title", "Reason", "AliExpress", "Product ID", "Code", "Set aside (UTC)"]
 
 
 def _letter(n):
@@ -215,6 +218,68 @@ class Sheet:
                 for n, _ in sorted(taken, reverse=True)]})        # bottom-up, so row numbers stay valid
         return [r for _, r in taken]
 
+    # --- Set aside tab --------------------------------------------------
+    def _aside(self):
+        def setup(ws):
+            self.book.batch_update({"requests": [
+                {"setDataValidation": {"range": {"sheetId": ws.id, "startRowIndex": 1, "endRowIndex": 5000,
+                                                 "startColumnIndex": 0, "endColumnIndex": 1},
+                                       "rule": {"condition": {"type": "BOOLEAN"}}}},
+                {"updateSheetProperties": {"properties": {"sheetId": ws.id, "gridProperties": {"frozenRowCount": 1}},
+                                           "fields": "gridProperties.frozenRowCount"}}]})
+        return self._tab("Set aside", ASIDE, setup=setup)
+
+    def add_set_aside(self, items):
+        """items: [{"Image", "Title", "Reason", "Product ID", "Code"}]"""
+        if not items:
+            return
+        ws = self._aside()
+        stamp = time.strftime("%Y-%m-%d %H:%M", time.gmtime())
+        values = [["FALSE", f'=IMAGE("{i["Image"]}")' if i.get("Image") else "", i["Title"], i["Reason"],
+                   f'=HYPERLINK("https://www.aliexpress.com/item/{i["Product ID"]}.html","Open")',
+                   "'" + str(i["Product ID"]), i.get("Code", ""), stamp] for i in items]
+        start = len(ws.get_all_values()) + 1
+        if start + len(values) - 1 > ws.row_count:
+            ws.add_rows(start + len(values) - 1 - ws.row_count + 100)
+        ws.update(values=values, range_name=f"A{start}", value_input_option="USER_ENTERED")
+        self.book.batch_update({"requests": [{"setDataValidation": {
+            "range": {"sheetId": ws.id, "startRowIndex": start - 1, "endRowIndex": start - 1 + len(values),
+                      "startColumnIndex": 0, "endColumnIndex": 1}, "rule": {"condition": {"type": "BOOLEAN"}}}}]})
+
+    def set_aside_rows(self):
+        ws = self._aside()
+        return [(n, dict(zip(ASIDE, row + [""] * (len(ASIDE) - len(row)))))
+                for n, row in enumerate(ws.get_all_values()[1:], start=2) if any(row)]
+
+    def remove_set_aside(self, numbers):
+        if not numbers:
+            return
+        ws = self._aside()
+        self.book.batch_update({"requests": [
+            {"deleteDimension": {"range": {"sheetId": ws.id, "dimension": "ROWS", "startIndex": n - 1, "endIndex": n}}}
+            for n in sorted(numbers, reverse=True)]})
+
+    def remove_review_rows(self, numbers):
+        if numbers:
+            self.book.batch_update({"requests": [
+                {"deleteDimension": {"range": {"sheetId": self.review.id, "dimension": "ROWS",
+                                                "startIndex": n - 1, "endIndex": n}}}
+                for n in sorted(numbers, reverse=True)]})
+
+    def rename_history_events(self, rename):
+        """rename(line) -> new event name or None, for each History line; written in one batch."""
+        cells = []
+        for n, row in enumerate(self.historytab.get_all_values()[1:], start=2):
+            if not any(row):
+                continue
+            h = dict(zip(HISTORY, row + [""] * (len(HISTORY) - len(row))))
+            new = rename(h)
+            if new and new != h["Event"]:
+                cells.append({"range": f"B{n}", "values": [[new]]})
+        for i in range(0, len(cells), 400):
+            self.historytab.batch_update(cells[i:i + 400])
+        return len(cells)
+
     # --- memory: History and the store's photo index -------------------
     @staticmethod
     def _append(ws, rows, how="USER_ENTERED"):
@@ -292,6 +357,18 @@ class DrySheet:
 
     def replace_tab(self, title, rows):
         print(f"(test run: {title} tab not written, {len(rows) - 1} lines)")
+
+    def add_set_aside(self, items):
+        print(f"(test run: {len(items)} Set aside rows not written)")
+
+    def set_aside_rows(self):
+        return self.real.set_aside_rows() if self.real else []
+
+    def remove_set_aside(self, numbers):
+        pass
+
+    def remove_review_rows(self, numbers):
+        pass
 
     def rows(self):
         return self.real.rows() if self.real else []

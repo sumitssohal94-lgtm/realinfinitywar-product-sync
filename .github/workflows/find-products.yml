@@ -20,6 +20,9 @@ on:
       theme:
         description: "Theme from config.yaml (e.g. doomsday): drops off-theme products and adds the theme tag"
         required: false
+      set_aside:
+        description: "Set aside tab: 'bring' re-checks the rows ticked Bring back; 'migrate' is a one-off"
+        required: false
       listing:
         description: "Instead of searching: check this one AliExpress product ID (even if suggested before)"
         required: false
@@ -51,6 +54,8 @@ jobs:
       GH_TOKEN: ${{ secrets.GH_PAT }}
       RUN_QUERIES: ${{ inputs.queries }}
       THEME: ${{ inputs.theme }}
+      ASIDE_ACTION: ${{ inputs.set_aside }}
+      ASIDE_SINCE: "2026-12-04 03:00"
       LISTING: ${{ inputs.listing }}
       SPLIT_BY: ${{ inputs.split_by }}
       REPLACES: ${{ inputs.replaces }}

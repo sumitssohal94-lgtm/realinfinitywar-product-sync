@@ -309,6 +309,25 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
     }
 
 
+def set_aside_off_theme(sheet, extra=()):
+    """Rows dropped only for missing the theme leave Review for the Set aside tab, where you can
+    bring them back later. They are not rejected."""
+    moved, items = [], list(extra)
+    for n, r in sheet.rows():
+        if r["Status"].strip().upper().startswith("DROPPED: OFF THEME") and r["Product ID"]:
+            data = json.loads(r["Data"]) if r["Data"] else {}
+            items.append({"Image": (data.get("gallery") or [""])[0], "Title": r["Title"].lstrip("'"),
+                          "Reason": r["Status"].split(":", 1)[1].strip()[:200], "Product ID": r["Product ID"].lstrip("'"),
+                          "Code": row_code(r)})
+            moved.append(n)
+    if not items:
+        return
+    sheet.add_set_aside(items)
+    sheet.add_history([history_line("SET ASIDE", i["Product ID"], i["Title"], code=i["Code"]) for i in items])
+    sheet.remove_review_rows(moved)
+    print(f"Set aside {len(items)} off-theme products (Set aside tab)")
+
+
 def gap_report(sheet):
     """What has to be decided before the waiting rows can go up: categories to create, new tags
     to approve, and products dropped as off theme. Written to the Gaps tab and printed."""
@@ -388,8 +407,15 @@ def run(cfg, sheet):
     memory.load_store(sheet)
     warn_about_approved(sheet, memory)
     api_key = env("ANTHROPIC_API_KEY")
+    aside_action = env("ASIDE_ACTION", required=False)
+    if aside_action:
+        from . import aside
+        if aside_action == "migrate":
+            return aside.migrate(sheet, env("ASIDE_SINCE"))
+        return aside.bring_back(cfg, sheet, ae, catalog, memory, api_key)
     if refreshing:
         refresh(cfg, sheet, ae, catalog, memory, api_key)
+        set_aside_off_theme(sheet)
         return gap_report(sheet)
     listing = env("LISTING", required=False)
     if listing:
@@ -418,7 +444,7 @@ def run(cfg, sheet):
 
     # Take turns between the search phrases, so each one gets a fair share.
     candidates = [c for group in zip_longest(*per_query) for c in group if c][: settings["candidates"]]
-    reasons, rows, seen_listings = Counter(), [], set()
+    reasons, rows, seen_listings, off_theme = Counter(), [], set(), []
     for n, cand in enumerate(candidates):
         if len(rows) >= settings["rows"]:
             break
@@ -427,12 +453,18 @@ def run(cfg, sheet):
             rows.extend(evaluate(ae, cfg, cand, catalog, memory, api_key, n, seen_listings))
         except Skip as s:
             reasons[str(s)] += 1
+            if str(s) == "off theme":
+                off_theme.append({"Image": cand.get("image", ""), "Title": cand["title"],
+                                  "Reason": f"Not {current_theme(cfg)['name']}: {s.detail}"[:200],
+                                  "Product ID": cand["product_id"], "Code": ""})
             print(f"  skipped: {s} ({s.detail}) {s.link}".rstrip() if s.detail else f"  skipped: {s}")
         except Exception as e:
             reasons["error"] += 1
             print(f"  error: {e}")
 
     sheet.add_rows(rows)
+    if off_theme:
+        set_aside_off_theme(sheet, off_theme)
     sheet.add_history([history_line("SUGGESTED", r["Product ID"].lstrip("'"), r["Title"], json.loads(r["Data"])["photos"],
                                     row_code(r)) for r in rows])
     skipped = ", ".join(f"{k}: {v}" for k, v in reasons.most_common()) or "none"
