@@ -14,7 +14,15 @@ def main():
     sheet = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
     rows = dict(sheet.rows())
     done, cells = [], []
-    for n, fields in edits.items():
+    resolved = {}
+    for key, fields in edits.items():
+        if key.startswith("status:"):       # the rows whose Status starts with this text, wherever they are now
+            hits = [n for n, r in rows.items() if r.get("Status", "").startswith(key[7:])]
+            print(f"{key!r} matches rows {hits}")
+            resolved.update({str(n): fields for n in hits})
+        else:
+            resolved[key] = fields
+    for n, fields in resolved.items():
         n = int(n)
         unknown = [c for c in fields if c not in COL]
         if unknown:

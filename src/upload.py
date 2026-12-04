@@ -189,8 +189,15 @@ def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(),
 def upload_row(cfg, ae, woo, catalog, row, memory=None):
     data = json.loads(row["Data"])
     # Nothing goes up into a category or with tags you haven't agreed to.
+    extra = {}
     if row["Status"].strip().upper().startswith("NEEDS CATEGORY"):
-        return {"Status": row["Status"].strip().split(" (")[0] + " (create it, then refresh)"}
+        # Once the category it waited for exists, it goes up into it.
+        wanted = row["Status"].strip().split(" (")[0].split(":", 1)[-1].strip()
+        found = {p.lower(): p for p in catalog.all_paths}.get(wanted.lower())
+        if not found:
+            return {"Status": row["Status"].strip().split(" (")[0] + " (create it, then refresh)"}
+        row = {**row, "Category": found}
+        extra = {"Category": found}
     approved = {tag_key(t) for t in (cfg.get("tags") or {}).get("approved_new") or []}
     store_tags = {tag_key(t) for t in catalog.tags}
     blocked = {tag_key(t) for t in (cfg.get("tags") or {}).get("never") or []}
@@ -257,7 +264,7 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
         except Exception as e:
             print(f"  could not hide replaced product {old}: {e}")
     status = "UPLOADED (draft)" if cfg["upload"]["status"] == "draft" else "UPLOADED (live)"
-    return {"Status": status, "Store link": f'=HYPERLINK("{woo.admin_link(product["id"])}","Edit")'}
+    return {"Status": status, "Store link": f'=HYPERLINK("{woo.admin_link(product["id"])}","Edit")', **extra}
 
 
 def main():

@@ -134,10 +134,10 @@ tags:
   # Tags your store already has are reused in the store's own spelling.
   max: 10
   always: []                 # tags added to every product
-  approved_new: [Invisible Woman, Sam Wilson, Spider-Verse, Saja Boys, Jinu, Derpy, Sussie, Bobby]   # new tags you have agreed to
+  approved_new: [Invisible Woman, Sam Wilson, Spider-Verse, Saja Boys, Jinu, Derpy, Sussie, Bobby, Spider-Man 2099, Spider-Man Noir, Carnage, Doctor Octopus, Electro, Rhino, Sinister Six, "Venom: Let There Be Carnage", "Spider-Man: Brand New Day", "Marvel's Spider-Man"]   # new tags you have agreed to
   # Never used as tags. Product type is the category's job, so a tag for
   # it would only create a second page competing with the category page.
-  never: [Collectible, T-Shirt, Hoodie, Keychain, Poster, Wall Art, Action Figure, Mask, Black, Vintage, Stress Relief, "Captain America: The First Avenger", Collectible Figure, Birthday]
+  never: [Collectible, T-Shirt, Hoodie, Keychain, Poster, Wall Art, Action Figure, Mask, Black, Vintage, Stress Relief, "Captain America: The First Avenger", Collectible Figure, Birthday, Limited Edition, Cold Colour Change, Waterproof, Desktop Decor, Retro Comics, Gamerverse, "Avengers: Infinity War", Avengers Infinity War, Let There Be Carnage]
 
 ai:
   # Paid from the Claude API credit that comes with the Max plan.
