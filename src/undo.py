@@ -50,10 +50,15 @@ def main():
         if not apply:
             continue
         try:
-            woo._req("DELETE", f"products/{pid}")            # to the trash, not deleted for good
-        except Exception as e:
-            print(f"    could not trash {pid}: {e}")
-            continue
+            status = woo._req("GET", f"products/{pid}", params={"_fields": "status"}).get("status")
+        except Exception:
+            status = "gone"
+        if status not in ("trash", "gone"):
+            try:
+                woo._req("DELETE", f"products/{pid}")        # to the trash, not deleted for good
+            except Exception as e:
+                print(f"    could not trash {pid}: {str(e)[:80]}")
+                continue
         sheet.set(n, {"Status": "NEW", "Approve": "FALSE", "Store link": ""})
         done += 1
     if apply:
