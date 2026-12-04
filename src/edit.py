@@ -4,7 +4,7 @@ Each row is identified by its row number and, to be safe, the product it must ho
 (SHEET_EXPECT='{"2": "1005012801359229"}'): a row that holds something else is left alone."""
 import json
 
-from .sheet import COL, Sheet
+from .sheet import COL, Sheet, _letter
 from .util import env
 
 
@@ -13,7 +13,7 @@ def main():
     expect = json.loads(env("SHEET_EXPECT", required=False) or "{}")
     sheet = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
     rows = dict(sheet.rows())
-    done = []
+    done, cells = [], []
     for n, fields in edits.items():
         n = int(n)
         unknown = [c for c in fields if c not in COL]
@@ -23,11 +23,13 @@ def main():
         if str(n) in expect and holds != expect[str(n)]:
             print(f"Row {n} holds {holds or 'nothing'}, not {expect[str(n)]}: left alone")
             continue
-        sheet.set(n, fields)
+        cells += [{"range": f"{_letter(COL[name])}{n}", "values": [[value]]} for name, value in fields.items()]
         done.append(f"row {n}: " + ", ".join(f"{k} = {v}" for k, v in fields.items()))
         print("Changed " + done[-1])
+    for i in range(0, len(cells), 400):              # one write per 400 cells: stays inside Google's rate limit
+        sheet.review.batch_update(cells[i:i + 400], value_input_option="USER_ENTERED")
     if done:
-        sheet.log("edit", "Changed by Claude on your request: " + "; ".join(done))
+        sheet.log("edit", f"Changed by Claude on your request: {len(done)} rows. " + "; ".join(done)[:40000])
 
 
 if __name__ == "__main__":
