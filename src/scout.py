@@ -418,6 +418,8 @@ def run(cfg, sheet):
         set_aside_off_theme(sheet)
         return gap_report(sheet)
     listing = env("LISTING", required=False)
+    if listing and listing.startswith("file:"):
+        return listed(cfg, sheet, ae, catalog, memory, api_key, listing[5:], settings["rows"])
     if listing:
         return one_listing(cfg, sheet, ae, catalog, memory, api_key, listing)
 
@@ -473,6 +475,40 @@ def run(cfg, sheet):
     sheet.log("find", f"Searched: {'; '.join(settings['queries'])}. {len(seen)} new search results, "
                       f"{len(rows)} added to Review. Skipped - {skipped}. "
                       f"AI calls: {checks}, about ${ai.cost_usd():.2f} ({usage})")
+
+
+def listed(cfg, sheet, ae, catalog, memory, api_key, path, limit):
+    """Check the AliExpress product IDs in a file (for example copied from an AliExpress search page
+    you picked), skipping any suggested, set aside or rejected before."""
+    ids = [l.strip() for l in open(path) if l.strip().isdigit()]
+    fresh = [i for i in dict.fromkeys(ids) if i not in memory.known_ids]
+    print(f"{len(ids)} listings in {path}; {len(fresh)} not seen before")
+    rows, off_theme, reasons, seen_listings = [], [], Counter(), set()
+    for n, pid in enumerate(fresh):
+        if len(rows) >= limit:
+            break
+        print(f"Checking {pid}")
+        try:
+            rows.extend(evaluate(ae, cfg, {"product_id": pid, "title": "", "rating": None, "orders": None},
+                                 catalog, memory, api_key, n, seen_listings))
+        except Skip as s:
+            reasons[str(s)] += 1
+            print(f"  skipped: {s} ({s.detail})" if s.detail else f"  skipped: {s}")
+            if str(s) == "off theme":
+                off_theme.append({"Image": "", "Title": s.detail[:120] or pid, "Reason": f"Off theme: {s.detail}"[:200],
+                                  "Product ID": pid, "Code": ""})
+        except Exception as e:
+            reasons["error"] += 1
+            print(f"  error: {e}")
+    sheet.add_rows(rows)
+    sheet.add_history([history_line("SUGGESTED", r["Product ID"].lstrip("'"), r["Title"], json.loads(r["Data"])["photos"],
+                                    row_code(r)) for r in rows])
+    if off_theme:
+        set_aside_off_theme(sheet, off_theme)
+    summary = ", ".join(f"{k}: {v}" for k, v in reasons.most_common())
+    print(f"[find] Listings file: {len(fresh)} checked, {len(rows)} added to Review. Skipped - {summary}. AI cost about ${ai.cost_usd():.2f}")
+    sheet.log("find", f"Listings from {path}: {len(rows)} rows added to Review. Skipped - {summary}. AI cost about ${ai.cost_usd():.2f}")
+    gap_report(sheet)
 
 
 def one_listing(cfg, sheet, ae, catalog, memory, api_key, listing):
