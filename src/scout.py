@@ -219,7 +219,7 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
     if vision["fit_score"] < f["min_fit_score"]:
         raise Skip("low fit score", f"fit {vision['fit_score']}: {vision['fit_reason']}")
     if theme:
-        vision["tags"] = list(dict.fromkeys(vision["tags"] + [theme["tag"]]))
+        vision["tags"] = list(dict.fromkeys(vision["tags"] + [theme["tag"]] + ([theme["character_tag"]] if theme.get("character_tag") else [])))
     known_tags = {tag_key(t) for t in catalog.tags}
     new_tags = [t for t in vision["tags"] if tag_key(t) not in known_tags]
     clean = vision["clean_images"]

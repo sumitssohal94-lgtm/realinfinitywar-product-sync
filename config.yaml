@@ -134,9 +134,10 @@ tags:
   # Tags your store already has are reused in the store's own spelling.
   max: 10
   always: []                 # tags added to every product
+  approved_new: [Invisible Woman, Sam Wilson, Spider-Verse]   # new tags you have agreed to
   # Never used as tags. Product type is the category's job, so a tag for
   # it would only create a second page competing with the category page.
-  never: [Collectible, T-Shirt, Hoodie, Keychain, Poster, Wall Art, Action Figure, Mask, Black]
+  never: [Collectible, T-Shirt, Hoodie, Keychain, Poster, Wall Art, Action Figure, Mask, Black, Vintage, Stress Relief, "Captain America: The First Avenger"]
 
 ai:
   # Paid from the Claude API credit that comes with the Max plan.
@@ -156,8 +157,9 @@ themes:
   doomsday:
     name: Avengers Doomsday
     tag: Avengers Doomsday
-    characters: [Doctor Doom, Fantastic Four, Mister Fantastic, Invisible Woman, Human Torch, The Thing,
-                 Silver Surfer, Galactus, X-Men, Wolverine, Magneto, Cyclops, Gambit, Mystique, Professor X,
-                 Storm, Rogue, Beast, Nightcrawler, Thor, Loki, Captain America, Sam Wilson, Falcon,
-                 Winter Soldier, Bucky Barnes, Ant-Man, Shuri, Black Panther, Namor, Thunderbolts, Yelena Belova,
-                 Avengers, Spider-Man, Deadpool]
+    # Only products specifically about Doctor Doom or the film itself. Other characters in the film
+    # (Thor, X-Men, Fantastic Four, Spider-Man...) don't qualify unless Doctor Doom or the film's
+    # name/logo is on the product.
+    characters: [Doctor Doom, Victor Von Doom, Latveria, "the Avengers: Doomsday film name or logo"]
+    strict: true
+    character_tag: Doctor Doom

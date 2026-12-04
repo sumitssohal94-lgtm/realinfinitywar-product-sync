@@ -271,9 +271,11 @@ def normalize_vision(raw, sent, catalog, cfg):
 def theme_note(theme):
     if not theme:
         return ""
+    strict = (" Be strict: other characters who merely appear in the same film or comics do NOT qualify on "
+              "their own; the product must itself show or name one of the above." if theme.get("strict") else "")
     return (f"THEME OF THIS SEARCH: {theme['name']}. It covers: {', '.join(theme['characters'])}. "
-            "A product is on theme only if its design clearly shows or names one of these. Generic, "
-            "unrelated or other-franchise merchandise (anime, games, music, other films) is off theme.\n\n")
+            "A product is on theme only if its design clearly shows or names one of these." + strict +
+            " Generic, unrelated or other-franchise merchandise is off theme.\n\n")
 
 
 def inspect_photos(api_key, cfg, title, variants, price, catalog, loaded, design=None, theme=None):
