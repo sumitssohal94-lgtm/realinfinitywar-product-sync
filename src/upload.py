@@ -193,7 +193,8 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
         return {"Status": row["Status"].strip().split(" (")[0] + " (create it, then refresh)"}
     approved = {tag_key(t) for t in (cfg.get("tags") or {}).get("approved_new") or []}
     store_tags = {tag_key(t) for t in catalog.tags}
-    pending = [t for t in data.get("new_tags") or [] if tag_key(t) not in store_tags | approved]
+    blocked = {tag_key(t) for t in (cfg.get("tags") or {}).get("never") or []}
+    pending = [t for t in data.get("new_tags") or [] if tag_key(t) not in store_tags | approved | blocked]
     if pending:
         return {"Status": "NEW (new tags: " + ", ".join(pending) + ") - waiting for your OK on these tags"}
     store = cfg["store"]
