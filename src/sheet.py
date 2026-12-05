@@ -365,6 +365,12 @@ class Sheet:
         values = ws.get_all_values()[1:]
         return [(r[0], r[1]) for r in values if len(r) > 1 and r[1].strip()]
 
+    def add_rules(self, rows):
+        """Append rules (area, rule, why, added) to the Rules tab."""
+        if rows:
+            self.rules()
+            self._append(self.book.worksheet("Rules"), [list(r) for r in rows])
+
     def overrides(self, last=40):
         try:
             ws = self.book.worksheet("Overrides")
@@ -474,6 +480,9 @@ class DrySheet:
 
     def overrides(self, last=40):
         return self.real.overrides(last) if self.real else []
+
+    def add_rules(self, rows):
+        pass
 
     def add_overrides(self, rows):
         print(f"(test run: {len(rows)} overrides would be recorded)")

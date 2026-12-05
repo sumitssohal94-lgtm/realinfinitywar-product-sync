@@ -209,3 +209,17 @@ themes:
     exclusive: true
     keywords: [minion, despicable me, gru]
     also_allowed: [bob, kevin, stuart, dave, otto, agnes, edith, margo, nefario, vector, banana]
+  strangerthings:
+    name: Stranger Things
+    tag: Stranger Things
+    search: stranger things
+    also_search: [hellfire club stranger things]
+    # The show itself: its characters, monsters, places and logos. Nothing from another franchise.
+    characters: [Eleven, Mike, Dustin, Lucas, Will, Max Mayfield, Steve Harrington, Robin, Jim Hopper, Joyce, Nancy,
+                 Jonathan, Eddie Munson, Vecna, Demogorgon, Mind Flayer, "Hellfire Club (the show's D&D club)",
+                 Hawkins, The Upside Down, Scoops Ahoy, Starcourt Mall, "Stranger Things title logo"]
+    strict: true
+    exclusive: true
+    keywords: [stranger things, eleven, hellfire, demogorgon, vecna, upside down, hawkins, dustin, eddie munson,
+               mind flayer, scoops ahoy, starcourt, hopper]
+    also_allowed: [mike, lucas, will, max, steve, robin, joyce, nancy, jonathan, eddie, demodog, d&d]

@@ -190,6 +190,17 @@ def review(cfg, sheet, woo, api_key, again=False):
     from .scout import current_theme
     catalog = Catalog(woo.categories(), woo.tags(), cfg)
     rules = sheet.rules(reset=bool(env("RULES_RESET", required=False)))
+    # every theme in the settings has its rule in the rulebook
+    missing = []
+    for t in (cfg.get("themes") or {}).values():
+        if not any(f"{t['name'].lower()} theme" in r.lower() for _, r in rules):
+            who = ", ".join(c for c in t["characters"] if "logo" not in c.lower())
+            missing.append(("Theme", f"{t['name']} theme: {who}." + (" Nothing from another franchise may be on the product."
+                                                                     if t.get("exclusive") else ""),
+                            "Owner (theme settings)", datetime.now(timezone.utc).strftime("%Y-%m-%d")))
+    if missing:
+        sheet.add_rules(missing)
+        rules += [(a, r) for a, r, _, _ in missing]
     learned = [o for o in sheet.overrides(30) if o.get("Your decision")]
     theme = current_theme(cfg)
     sheet.plain_columns(["Claude's call", "Why"])
