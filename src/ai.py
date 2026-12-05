@@ -40,7 +40,8 @@ TAGS THE STORE ALREADY USES (reuse the exact spelling whenever one applies):
 
 {theme_note}{design_note}The product photos follow, numbered. Judge each photo:
 - "clean": a plain product photo. A design printed ON the product is fine.
-- "watermark": a store name, URL or logo added on top of the photo
+- "watermark": a store name, URL, logo, QR code or contact detail added on top of the photo, or a
+  seller's own brand shown on packaging, tags or labels (nothing may point back to the supplier)
 - "text_overlay": sales text, badges, arrows or callouts added to the photo
 - "size_chart": a size or measurement chart
 - "collage": several unrelated shots or a mosaic
@@ -112,7 +113,7 @@ def load_photos(urls, max_side=1000):
         if img is None:
             continue
         out.append({"url": url, "prints": photos.fingerprints(img), "tiny": photos.tiny(img),
-                    "media": "image/jpeg", "data": _jpeg(img, max_side)})
+                    "media": "image/jpeg", "data": _jpeg(img, max_side), "size": img.size})
     return out
 
 

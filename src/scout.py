@@ -11,7 +11,7 @@ from . import variants as options_
 from .aliexpress import (AliExpress, parse_freight, parse_product, parse_search,
                          pick_shipping, select_skus)
 from .auth import ensure_token
-from .catalog import tag_key, Catalog, term_name
+from .catalog import restrict_tags, tag_key, Catalog, term_name
 from .dedupe import PER_FIND, Memory, history_line, row_code
 from .ids import product_code
 from .pricing import margin, price_for
@@ -64,6 +64,9 @@ def other_characters(theme, characters):
     """Characters on the product from outside the theme: for themes that must show nothing else."""
     allowed = [k.lower() for k in theme.get("keywords", []) + theme.get("also_allowed", [])]
     return [c for c in characters if c and not any(a in c.lower() for a in allowed)]
+
+
+MIN_SIDE = 500          # Google's minimum photo size from January 31, 2027
 
 
 def run_settings(cfg):
@@ -203,6 +206,11 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
                 design_images.append(prop["image"])
     first = design_images if design else []
     to_check = list(dict.fromkeys(first + p["images"] + variant_images))[: cfg["ai"]["max_images_per_product"]]
+    # Few photos? The seller's description photos may add more views; the AI throws out any
+    # that carry the seller's name, logo, text or a size chart.
+    few = len(design_images) < 3 if design else len(p["images"]) < 4
+    extra = [u for u in (p.get("detail_images") or []) if u not in to_check][:4] if few else []
+    to_check += extra
     variants = variant_summary(skus)
 
     # Is it something the store already sells, or that you were shown before? Judged on the
@@ -241,10 +249,13 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
         shown = " ".join(vision.get("raw_characters") or vision.get("characters") or []).lower()
         extra = [char] if char and char.split()[-1].lower() in shown else []
         vision["tags"] = list(dict.fromkeys(vision["tags"] + [theme["tag"]] + extra))
+    vision["tags"] = restrict_tags(cfg, vision["tags"], vision["categories"], p["title"])
     known_tags = {tag_key(t) for t in catalog.tags}
     new_tags = [t for t in vision["tags"] if tag_key(t) not in known_tags]
-    clean = vision["clean_images"]
-    gallery = [u for u in clean if u in design_images] + [u for u in clean if u in p["images"]]
+    small = {ph["url"] for ph in loaded if min(ph.get("size") or (999, 999)) < MIN_SIDE}
+    clean = [u for u in vision["clean_images"] if u not in small]     # Google needs 500x500 or more
+    gallery = [u for u in clean if u in design_images] + [u for u in clean if u in p["images"]] + \
+              [u for u in clean if u in extra]
     gallery = list(dict.fromkeys(gallery))[: cfg["images"]["max_gallery"]]
     clean_variants = [u for u in clean if u in variant_images and u not in gallery]
     needed = (cfg.get("designs") or {}).get("min_photos", 1) if design else f["min_clean_images"]

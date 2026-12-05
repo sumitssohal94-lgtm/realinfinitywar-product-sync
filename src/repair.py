@@ -226,7 +226,8 @@ def apply(woo, r):
             ids[u] = by_name.get(f"{slug}-option-{i}")
 
     names = {n.lower() for n in r["order"]}
-    specs = [a for a in p.get("attributes") or [] if not a.get("variation") and a["name"].lower() not in names]
+    specs = variants.clean_specs([a for a in p.get("attributes") or [] if not a.get("variation")
+                                  and a["name"].lower() not in names], list(r["order"]))
     attributes = [{"name": n, "options": v, "variation": True, "visible": True, "position": i}
                   for i, (n, v) in enumerate(r["order"].items())]
     attributes += [{"name": a["name"], "options": a["options"], "variation": False, "visible": a.get("visible", True),

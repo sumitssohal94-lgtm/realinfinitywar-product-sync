@@ -430,3 +430,38 @@ def build_chart(api_key, cfg, detail_images, skus, category_paths, title):
 
 def plan_json(plan):
     return json.dumps(plan, separators=(",", ":"))
+
+
+# ---------- product details (specs) ----------
+
+AGE_SPEC = re.compile(r"^(age|age ?group|age ?range|recommended ?age|suitable ?age)$", re.I)
+SAFETY_AGE = re.compile(r"\d+\s*(\+|years?\s*(and|&)\s*up|and\s*up|y\+)|\b(14|18)\b", re.I)
+COLOR_SPEC = re.compile(r"^colou?rs?( options?| available)?$|^colou?r options?$", re.I)
+SIZE_SPEC = re.compile(r"^sizes?( options?| available)?$|^size range$", re.I)
+
+
+def spec_name(spec):
+    return str(spec.get("name") or "")
+
+
+def spec_value(spec):
+    v = spec.get("value")
+    return str(v if v is not None else ", ".join(spec.get("options") or []))
+
+
+def clean_specs(specs, option_names=()):
+    """The product details worth showing: no supplier safety age ('14+', '18+') and no line that
+    repeats an option the shopper picks anyway (a 'Colors' line on a product with a Color choice)."""
+    has_color = any(re.search(r"colou?r", n, re.I) for n in option_names)
+    has_size = any(is_size_attr(n) for n in option_names)
+    out = []
+    for spec in specs:
+        name = spec_name(spec).strip()
+        if AGE_SPEC.match(name) and SAFETY_AGE.search(spec_value(spec)):
+            continue
+        if has_color and COLOR_SPEC.match(name):
+            continue
+        if has_size and SIZE_SPEC.match(name):
+            continue
+        out.append(spec)
+    return out

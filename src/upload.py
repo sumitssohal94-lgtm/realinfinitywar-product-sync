@@ -7,7 +7,7 @@ import requests
 from . import ai, variants
 from .aliexpress import AliExpress, parse_product, select_skus
 from .auth import ensure_token
-from .catalog import (Catalog, canonical_tags, match_categories, split_categories,
+from .catalog import (Catalog, canonical_tags, match_categories, restrict_tags, split_categories,
                       split_tags, tag_key)
 from .dedupe import history_line, row_code, PER_FIND, Memory, note_review
 from .ids import google_fields, google_meta, product_code, variant_code
@@ -68,7 +68,7 @@ def apply_edits(seo, row):
     return seo
 
 
-def row_tags(cfg, data, row, catalog):
+def row_tags(cfg, data, row, catalog, paths=(), title=""):
     """Tags for this row, in the store's spelling. The sheet's Tags cell is what counts;
     rows made before that column existed fall back to what was saved with them."""
     rules = cfg.get("tags") or {}
@@ -76,6 +76,7 @@ def row_tags(cfg, data, row, catalog):
     if not names and data.get("v", 1) < 2:
         known = {tag_key(t) for t in catalog.tags}       # old rows carried free-form search tags:
         names = [t for t in data.get("seo", {}).get("tags", []) if tag_key(t) in known]   # keep only real store tags
+    names = restrict_tags(cfg, names, list(paths), title)
     return canonical_tags(names, catalog.tags, rules.get("max", 10), rules.get("never") or [])
 
 
@@ -155,7 +156,7 @@ def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(),
 
     attributes = [{"name": n, "options": v, "variation": True, "visible": True} for n, v in options.items()] if variable else []
     taken = {a["name"].lower() for a in attributes}
-    for spec in seo.get("specs", []):
+    for spec in variants.clean_specs(seo.get("specs", []), list(options) if variable else []):
         if spec["name"].lower() not in taken:
             taken.add(spec["name"].lower())
             attributes.append({"name": spec["name"], "options": [spec["value"]], "variation": False, "visible": True})
@@ -253,7 +254,7 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
                               "UPLOAD WITHOUT CHART."}
     payload, variations, images = build_product(
         cfg, data, skus, seo, to_float(row["Price"]), [catalog.all_paths[c] for c in paths],
-        tag_ids=woo.tag_ids(row_tags(cfg, data, row, catalog)), seo_plugin=woo.seo_plugin(),
+        tag_ids=woo.tag_ids(row_tags(cfg, data, row, catalog, paths, seo["title"])), seo_plugin=woo.seo_plugin(),
         rename_images=renamed != first_image and image_ok(renamed), google=google_fields(cfg, paths),
     )
     product = woo.create_product(payload)

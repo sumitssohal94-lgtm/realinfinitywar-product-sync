@@ -5,6 +5,7 @@ import re
 SEP = " > "
 _ALIASES = {"dr": "doctor", "mr": "mister", "v": "vs", "&": "and", "mcu": "marvel", "dceu": "dc", "dcu": "dc"}
 _FILLER = {"comics", "comic", "universe", "studios", "cinematic", "extended", "entertainment"}
+_SAME_TAG = {"huntrx": "huntrix"}          # whole-tag spellings of one name: HUNTR/X is Huntrix
 _EMPTY = {"", "none", "na", "nil", "null", "unknown", "other", "various", "generic", "original"}
 _SANE = re.compile(r"^[\w .&'’:!+\-]{2,40}$")
 
@@ -96,7 +97,21 @@ def tag_key(name):
         words = words[1:]
     while len(words) > 1 and words[-1] in _FILLER:     # "Marvel Comics" -> "marvel"
         words.pop()
-    return "".join(words)
+    key = "".join(words)
+    return _SAME_TAG.get(key, key)
+
+
+def restrict_tags(cfg, names, category_paths, title=""):
+    """Drop tags that only belong on some kinds of product (Cosplay: costumes, masks, wigs, props)."""
+    rules = (cfg.get("tags") or {}).get("only_for") or {}
+    text = " ".join(category_paths) + " " + (title or "")
+    out = []
+    for name in names:
+        pattern = next((pat for tag, pat in rules.items() if tag_key(tag) == tag_key(name)), None)
+        if pattern and not re.search(pattern, text, re.I):
+            continue
+        out.append(name)
+    return out
 
 
 def _tidy(name):
