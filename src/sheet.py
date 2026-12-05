@@ -337,6 +337,19 @@ class Sheet:
         for i in range(0, len(cells), 400):
             self.review.batch_update(cells[i:i + 400], value_input_option="USER_ENTERED")
 
+    def plain_columns(self, names):
+        """Make sure these columns hold plain text, not tick boxes; clear stray TRUE/FALSE."""
+        reqs = [{"setDataValidation": {"range": {"sheetId": self.review.id, "startRowIndex": 1,
+                                                 "startColumnIndex": COL[n] - 1, "endColumnIndex": COL[n]}}} for n in names]
+        self.book.batch_update({"requests": reqs})
+        stray = {}
+        for i, row in self.rows():
+            for n in names:
+                if row.get(n, "").strip().upper() in ("TRUE", "FALSE"):
+                    stray.setdefault(i, {})[n] = ""
+        if stray:
+            self.set_many(stray)
+
     def rules(self):
         """The rulebook: the Rules tab, created with the starting rules the first time."""
         from .rulebook import HEADERS as RULE_HEADERS, START
@@ -449,6 +462,9 @@ class DrySheet:
     def set_many(self, updates):
         for n, fields in updates.items():
             self.set(n, fields)
+
+    def plain_columns(self, names):
+        pass
 
     def rules(self):
         return self.real.rules() if self.real else []

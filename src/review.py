@@ -182,6 +182,7 @@ def review(cfg, sheet, woo, api_key, again=False):
     rules = sheet.rules()
     learned = [o for o in sheet.overrides(30) if o.get("Your decision")]
     theme = current_theme(cfg)
+    sheet.plain_columns(["Claude's call", "Why"])
     todo = []
     all_rows = sheet.rows()
     print(f"{len(all_rows)} rows in Review; statuses: "
