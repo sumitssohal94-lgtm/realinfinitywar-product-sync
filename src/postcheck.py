@@ -64,3 +64,20 @@ def check(woo, product_ids):
             bad += 1
             lines.append(f"{name[:60]} ({link}): " + "; ".join(problems))
     return lines, bad
+
+
+def main():
+    """CHECK_PRODUCTS: store product IDs separated by commas, or since:YYYY-MM-DD."""
+    from .repair import store_products
+    from .util import env
+    from .woo import Woo
+    woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
+    ids = [p["id"] for p in store_products(woo, env("CHECK_PRODUCTS"))]
+    lines, bad = check(woo, ids)
+    for line in lines:
+        print("  " + line)
+    print(f"[check] {len(ids)} products checked: " + ("all fine" if not bad else f"{bad} need a look"))
+
+
+if __name__ == "__main__":
+    main()
