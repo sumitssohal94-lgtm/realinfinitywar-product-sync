@@ -134,7 +134,7 @@ tags:
   # Tags your store already has are reused in the store's own spelling.
   max: 10
   always: []                 # tags added to every product
-  approved_new: [Invisible Woman, Sam Wilson, Spider-Verse, Saja Boys, Jinu, Derpy, Sussie, Bobby, Spider-Man 2099, Spider-Man Noir, Carnage, Doctor Octopus, Electro, Rhino, Sinister Six, "Venom: Let There Be Carnage", "Spider-Man: Brand New Day", "Marvel's Spider-Man", No Way Home, Amazing Spider-Man]   # new tags you have agreed to
+  approved_new: [Invisible Woman, Sam Wilson, Spider-Verse, Saja Boys, Jinu, Derpy, Sussie, Bobby, Spider-Man 2099, Spider-Man Noir, Carnage, Doctor Octopus, Electro, Rhino, Sinister Six, "Venom: Let There Be Carnage", "Spider-Man: Brand New Day", "Marvel's Spider-Man", No Way Home, Amazing Spider-Man, Minions, Despicable Me, Stuart, Bob, Kevin, Otto, Evil Minion, "Minions: The Rise of Gru"]   # new tags you have agreed to
   # Never used as tags. Product type is the category's job, so a tag for
   # it would only create a second page competing with the category page.
   # Tags that only belong on some kinds of product: the tag stays only when the product's

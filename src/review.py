@@ -81,7 +81,10 @@ def hard_checks(cfg, row, data, medians, catalog):
     if status.startswith("NEEDS CATEGORY"):
         reasons.append("needs a new category")
     if status.startswith("NEW (NEW TAGS"):
-        reasons.append("new tags to approve")
+        pending = [t.strip() for t in row["Status"].split(":", 1)[1].split(")")[0].split(",") if t.strip()]
+        ok = {tag_key(t) for t in catalog.tags} | {tag_key(t) for t in (cfg.get("tags") or {}).get("approved_new") or []}
+        if any(tag_key(t) not in ok for t in pending):
+            reasons.append("new tags to approve")
     if status.startswith("NEEDS SIZE CHART"):
         reasons.append("no size chart from the supplier")
     price = to_float(str(row.get("Price", "")).replace("$", ""))

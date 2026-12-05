@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
 concurrency:
-  group: aliexpress
+  group: review
   cancel-in-progress: false
 jobs:
   run:
