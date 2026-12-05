@@ -1,4 +1,5 @@
 """The store's own categories and tags, so new products are filed the way the store already files them."""
+import difflib
 import html
 import re
 
@@ -66,9 +67,22 @@ def match_categories(names, paths, limit=3):
         found = by_path.get(key)
         if not found and len(by_leaf.get(key, [])) == 1:
             found = by_leaf[key][0]
+        if not found:
+            found = _respelled(key, by_path)
         if found and found not in out:
             out.append(found)
     return out[:limit]
+
+
+def _respelled(key, by_path):
+    """The store path for a full path whose last name is spelled a little differently (a category
+    renamed to fix a typo, "Shorts & Pajamans" -> "Shorts & Pajamas"). The parent path must match exactly."""
+    parent, _, leaf = key.rpartition(SEP)
+    if not parent:
+        return None
+    near = {p.rpartition(SEP)[2]: real for p, real in by_path.items() if p.rpartition(SEP)[0] == parent}
+    hit = difflib.get_close_matches(leaf, list(near), n=1, cutoff=0.9)
+    return near[hit[0]] if hit else None
 
 
 def one_per_branch(paths):

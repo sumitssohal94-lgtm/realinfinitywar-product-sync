@@ -55,6 +55,8 @@ def test_categories_are_identified_by_full_path():
         ["Men > Topwear > Tshirts", "Women > Topwear > Tshirts"]            # bare "Tshirts" fits two places: ignored
     assert match_categories(["Keychain"], cat.paths) == ["Collectibles > Keychain"]   # bare name with one home
     assert match_categories(["Collectibles > Cups &amp; Mugs"], cat.paths) == ["Collectibles > Cups & Mugs"]
+    assert match_categories(["Collectibles > Cups & Mug"], cat.paths) == ["Collectibles > Cups & Mugs"]     # renamed typo
+    assert match_categories(["Kids > Topwear > Tshirts"], cat.paths) == []      # parent must match exactly
     assert one_per_branch(["Collectibles > Keychain", "Collectibles > Cups & Mugs", "Men > Topwear > Tshirts",
                            "Women > Topwear > Tshirts"]) == \
         ["Collectibles > Keychain", "Men > Topwear > Tshirts", "Women > Topwear > Tshirts"]
