@@ -37,6 +37,9 @@ RULEBOOK:
 STORE CATEGORIES (copy a whole line exactly when you change a category):
 {categories}
 
+Judge the product itself. Whether a tag or category is new does NOT change your call: the owner
+approves new tags and categories separately (still fix wrong tags and categories).
+
 For each product (its main photo follows its text) decide:
 - call: "approve" (meets every rule and would sell here), "reject" (breaks a rule that can't be fixed:
   off theme, wrong or poor product, misleading, not what the title says), or "your_call" (the owner
@@ -149,7 +152,11 @@ def apply_fixes(cfg, row, data, fixes, catalog, theme):
     tags = split_tags(row.get("Tags"))
     known = {tag_key(t) for t in catalog.tags} | {tag_key(t) for t in (cfg.get("tags") or {}).get("approved_new") or []}
     add = [t for t in fixes.get("add_tags") or [] if tag_key(t) in known and tag_key(t) not in {tag_key(x) for x in tags}]
-    remove = {tag_key(t) for t in fixes.get("remove_tags") or []}
+    # a tag named for removal goes only if that exact spelling is the store's own: asking to drop
+    # 'HUNTR/X' means respell it as Huntrix, not lose the tag
+    spelled = {tag_key(t): t for t in canonical_tags(tags, catalog.tags, 50)}
+    remove = {tag_key(t) for t in fixes.get("remove_tags") or []
+              if spelled.get(tag_key(t), "").lower() == str(t).strip().lower()}
     new = [t for t in tags if tag_key(t) not in remove] + add
     paths = match_categories(split_categories(cells.get("Category") or row.get("Category")), catalog.all_paths, 10)
     new = canonical_tags(restrict_tags(cfg, new, paths, cells.get("Title") or row["Title"]), catalog.tags,
