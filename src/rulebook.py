@@ -32,8 +32,8 @@ START = [
     ("Tags", "The Avengers tag is fine on any Marvel hero product (they're under the Marvel umbrella).", "Owner, Dec 5", "2026-12-05"),
     ("Tags", "The Cosplay tag only goes on costumes, masks, wigs, props and lenses.", "Owner, Dec 5", "2026-12-05"),
     ("Tags", "The KPop Demon Hunters girl group tag is spelled Huntrix.", "Owner, Dec 5", "2026-12-05"),
-    ("Tags", "Never tag a product type, colour, material or occasion (no Birthday, T-Shirt, Mask, Limited Edition...). "
-             "The full blocked list is in the settings.", "Owner, Dec 4", "2026-12-04"),
+    ("Tags", "Never tag a product type, colour or material, and never Birthday (no T-Shirt, Mask, Limited Edition...). "
+             "Halloween is fine on costumes and masks. The full blocked list is in the settings.", "Owner, Dec 4", "2026-12-04"),
     ("Tags", "A new tag needs the owner's OK before upload.", "Owner, Dec 3", "2026-12-03"),
     ("Options", "Options show real names: colours as seen in the photo, designs by what is printed, packs as 'Pack of 4', "
                 "phone models written properly. Never the supplier's codes, letters or numbers.", "Owner, Dec 4", "2026-12-04"),
@@ -57,6 +57,9 @@ START = [
                "The owner makes the final review.", "Owner, Dec 5", "2026-12-05"),
     ("Review", "Always 'Your call': a new tag or category, high brand risk, price or margin outside the rules, a price well "
                "above similar products in the store, or anything Claude isn't sure about.", "Owner, Dec 5", "2026-12-05"),
+    ("Review", "High brand risk means the product shows another company's brand: a Funko, Hasbro, LEGO, Bandai or Hot Toys "
+               "box, logo or name. Every product here is character merchandise, so a character alone is not a brand risk.",
+     "Claude, Dec 5 (so not every product goes to the owner)", "2026-12-05"),
     ("Review", "Claude's rejects stay in the sheet until the owner has seen them. Asking for an upload means he has.",
      "Owner, Dec 5", "2026-12-05"),
     ("Review", "Products are uploaded only when the owner asks.", "Owner, Dec 5", "2026-12-05"),

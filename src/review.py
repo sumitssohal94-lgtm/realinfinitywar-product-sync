@@ -33,8 +33,7 @@ STORE: {store}
 RULEBOOK:
 {rules}
 
-{learned}THEME OF THIS LIST: {theme}
-
+{learned}
 STORE CATEGORIES (copy a whole line exactly when you change a category):
 {categories}
 
@@ -43,13 +42,15 @@ For each product (its main photo follows its text) decide:
   off theme, wrong or poor product, misleading, not what the title says), or "your_call" (the owner
   should judge, or you are not sure)
 - reason: one short sentence a busy owner understands
+- other_brand: true only if the photo or title shows another company's brand (a Funko, Hasbro, LEGO,
+  Bandai or Hot Toys box, logo or name); a character on its own is not a brand
 - fixes: ONLY what must change, else {{}}:
     "title": the corrected title (max 70 characters, character + plain product type first, no supplier wording)
     "category": the right category line(s) from the list, separated by " | "
     "add_tags": [existing store tags that are missing], "remove_tags": [tags that break a rule]
 
 Reply with JSON only:
-{{"products": [{{"row": 12, "call": "approve", "reason": "...", "fixes": {{}}}}]}}"""
+{{"products": [{{"row": 12, "call": "approve", "reason": "...", "other_brand": false, "fixes": {{}}}}]}}"""
 
 
 def waiting(row, again=False):
@@ -80,8 +81,6 @@ def hard_checks(cfg, row, data, medians, catalog):
         reasons.append("new tags to approve")
     if status.startswith("NEEDS SIZE CHART"):
         reasons.append("no size chart from the supplier")
-    if str(row.get("Brand risk", "")).strip().lower() == "high":
-        reasons.append("high brand risk")
     price = to_float(str(row.get("Price", "")).replace("$", ""))
     base = to_float(row.get("Cost+Ship"))
     if price and base and (price - base) / price < cfg["pricing"]["min_margin"]:
@@ -102,7 +101,7 @@ def _photo(url):
     return loaded[0] if loaded else None
 
 
-def ask(api_key, cfg, rules, learned, theme, catalog, batch):
+def ask(api_key, cfg, rules, learned, catalog, batch):
     rule_text = "\n".join(f"- [{area}] {rule}" for area, rule in rules)
     learned_text = ""
     if learned:
@@ -113,14 +112,15 @@ def ask(api_key, cfg, rules, learned, theme, catalog, batch):
                                     for o in learned) + "\n\n")
     content = [{"type": "text", "text": REVIEW_PROMPT.format(
         store=ai._store(cfg), rules=rule_text, learned=learned_text,
-        theme=theme or "none", categories="\n".join(catalog.paths))}]
+        categories="\n".join(catalog.paths))}]
     for n, row, data in batch:
         seo = data.get("seo") or {}
-        text = (f"ROW {n}\nTitle: {row['Title'].lstrip(chr(39))}\nDesign: {row.get('Design', '')}\n"
+        text = (f"ROW {n}\nTheme of its list: {data.get('theme') or 'none'}\n"
+                f"Title: {row['Title'].lstrip(chr(39))}\nDesign: {row.get('Design', '')}\n"
                 f"Options: {row.get('Variants', '') or 'none'}\nPrice: ${row.get('Price')} (cost+shipping ${row.get('Cost+Ship')}, "
                 f"margin {row.get('Margin')})\nCategory: {row.get('Category', '').replace(chr(10), ' | ')}\n"
                 f"Tags: {row.get('Tags', '')}\nStatus: {row['Status']}\nFinder's note: {row.get('AI note', '')}\n"
-                f"Brand risk: {row.get('Brand risk', '')}\nClean photos: {row.get('Clean photos', '')}\n"
+                f"Clean photos: {row.get('Clean photos', '')}\n"
                 f"Short description: {re.sub(r'<[^>]+>', ' ', seo.get('short_description', ''))[:300]}")
         content.append({"type": "text", "text": text})
         ph = _photo((data.get("gallery") or [""])[0])
@@ -179,7 +179,7 @@ def mix_note(rows):
 def review(cfg, sheet, woo, api_key, again=False):
     from .scout import current_theme
     catalog = Catalog(woo.categories(), woo.tags(), cfg)
-    rules = sheet.rules()
+    rules = sheet.rules(reset=bool(env("RULES_RESET", required=False)))
     learned = [o for o in sheet.overrides(30) if o.get("Your decision")]
     theme = current_theme(cfg)
     sheet.plain_columns(["Claude's call", "Why"])
@@ -198,25 +198,35 @@ def review(cfg, sheet, woo, api_key, again=False):
         print("[review] nothing new to review")
         return ""
     medians = price_medians(woo, catalog)
-    updates, calls, fixed, flagged = {}, Counter(), [], Counter()
+    updates, calls, fixed, flagged, waiting_ok = {}, Counter(), [], Counter(), []
+    themes = {t["name"].lower(): t for t in (cfg.get("themes") or {}).values()}
     for i in range(0, len(todo), BATCH):
         batch = todo[i:i + BATCH]
         try:
-            answers = ask(api_key, cfg, rules, learned, theme and theme["name"], catalog, batch)
+            answers = ask(api_key, cfg, rules, learned, catalog, batch)
         except Exception as e:
             print(f"  review failed for rows {[n for n, _, _ in batch]}: {e}")
             answers = {}
         for n, row, data in batch:
             a = answers.get(n) or {"call": "your_call", "reason": "I couldn't review this one; please check it"}
             call = CALLS.get(str(a.get("call", "")).lower(), "Your call")
-            cells, notes = apply_fixes(cfg, row, data, a.get("fixes") or {}, catalog, theme)
+            row_theme = themes.get((data.get("theme") or "").lower()) or theme
+            cells, notes = apply_fixes(cfg, row, data, a.get("fixes") or {}, catalog, row_theme)
             why = str(a.get("reason") or "").strip()
             hard = hard_checks(cfg, {**row, **cells}, data, medians, catalog)
-            if hard and call == "Approve":
+            if a.get("other_brand") is True:
+                hard.append("shows another company's brand")
+            only_okays = hard and all(h in ("new tags to approve", "needs a new category") for h in hard)
+            if call == "Approve" and only_okays:
                 call = "Your call"
-            if hard:
+                why = "Approve once you OK the " + " and ".join(
+                    "new tags" if h.startswith("new tags") else "new category" for h in hard) + ". " + why
+                waiting_ok.append(n)
+            elif hard:
+                if call == "Approve":
+                    call = "Your call"
                 why = "; ".join(hard) + (". " + why if why else "")
-                flagged.update(hard)
+            flagged.update(hard)
             if notes:
                 why += " Fixed: " + "; ".join(notes) + "."
                 fixed.append(f"row {n}: " + "; ".join(notes))
@@ -227,10 +237,21 @@ def review(cfg, sheet, woo, api_key, again=False):
             print(f"Row {n}: {call} - {why[:160]}")
     sheet.set_many(updates)
     mix = mix_note(todo)
+    new_tags, new_cats = Counter(), Counter()
+    for n, row, data in todo:
+        status = row["Status"]
+        if status.upper().startswith("NEW (NEW TAGS"):
+            new_tags.update(t.strip() for t in status.split(":", 1)[1].split(")")[0].split(","))
+        if status.upper().startswith("NEEDS CATEGORY"):
+            new_cats[status.split(":", 1)[1].split("(")[0].strip()] += 1
     brief = (f"Reviewed {len(todo)} products: {calls['Approve']} approved, {calls['Reject']} rejected, "
              f"{calls['Your call']} for your call. Fixed {len(fixed)}"
              + (": " + " | ".join(fixed[:25]) if fixed else "") + ". "
              + ("Sent to you because of: " + ", ".join(f"{k} ({v})" for k, v in flagged.most_common(8)) + ". " if flagged else "")
+             + (f"{len(waiting_ok)} would be approved once you OK " +
+                ", ".join(filter(None, ["new tags " + ", ".join(t for t, _ in new_tags.most_common()) if new_tags else "",
+                                        "new categories " + ", ".join(c for c, _ in new_cats.most_common()) if new_cats else ""]))
+                + ". " if waiting_ok else "")
              + (f"Lopsided list: {mix}. " if mix else "")
              + f"AI cost about ${ai.cost_usd():.2f}")
     print("[review] " + brief)

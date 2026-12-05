@@ -9,6 +9,10 @@ on:
       theme:
         description: "Theme of the list, if any (e.g. spiderman)"
         required: false
+      rules_reset:
+        description: "Rewrite the Rules tab from the starting rules (loses edits made in the tab)"
+        type: boolean
+        default: false
 concurrency:
   group: aliexpress
   cancel-in-progress: false
@@ -25,6 +29,7 @@ jobs:
       SHEET_ID: ${{ vars.SHEET_ID }}
       REVIEW_ALL: ${{ inputs.all && '1' || '' }}
       THEME: ${{ inputs.theme }}
+      RULES_RESET: ${{ inputs.rules_reset && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

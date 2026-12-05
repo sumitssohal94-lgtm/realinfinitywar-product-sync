@@ -350,11 +350,14 @@ class Sheet:
         if stray:
             self.set_many(stray)
 
-    def rules(self):
+    def rules(self, reset=False):
         """The rulebook: the Rules tab, created with the starting rules the first time."""
         from .rulebook import HEADERS as RULE_HEADERS, START
         try:
             ws = self.book.worksheet("Rules")
+            if reset:
+                self.book.del_worksheet(ws)
+                raise gspread.WorksheetNotFound("Rules")
         except gspread.WorksheetNotFound:
             ws = self.book.add_worksheet(title="Rules", rows=300, cols=len(RULE_HEADERS))
             ws.update(values=[RULE_HEADERS] + [list(r) for r in START], range_name="A1")
@@ -466,7 +469,7 @@ class DrySheet:
     def plain_columns(self, names):
         pass
 
-    def rules(self):
+    def rules(self, reset=False):
         return self.real.rules() if self.real else []
 
     def overrides(self, last=40):
