@@ -55,7 +55,8 @@ START = [
      "Claude, Dec 5", "2026-12-05"),
     ("Tags", "One spelling per character, full name where a first name could mean anyone (Dustin Henderson, "
              "Mike Wheeler, Will Byers, Jim Hopper).", "Claude, Dec 5", "2026-12-05"),
-    ("Quality", "Minimum 4.3 stars, 100+ orders, delivery within 25 days, in stock.", "Owner", "2026-12-01"),
+    ("Quality", "Rating 4.0 stars or more (no reviews yet is fine), any number of orders, delivery within 25 days, "
+                "in stock.", "Owner, Dec 5 (was 4.3 stars and 100+ orders)", "2026-12-05"),
     ("Quality", "Out-of-stock products are removed from the sheet.", "Owner, Dec 4", "2026-12-04"),
     ("Quality", "Small cost changes are fine: upload at the sheet price unless the margin falls below the minimum.",
      "Owner, Dec 4", "2026-12-04"),
@@ -74,3 +75,10 @@ START = [
     ("Review", "Flag a lopsided list: one product type making up more than 40% of a list.", "Owner, Dec 5", "2026-12-05"),
     ("Review", "After each upload, check some live product pages and Google's error list.", "Owner, Dec 5", "2026-12-05"),
 ]
+
+
+# Rules the owner has since changed: the old wording in the Rules tab is replaced by the new.
+REPLACED = {
+    "Minimum 4.3 stars, 100+ orders, delivery within 25 days, in stock.":
+        "Rating 4.0 stars or more (no reviews yet is fine), any number of orders, delivery within 25 days, in stock.",
+}

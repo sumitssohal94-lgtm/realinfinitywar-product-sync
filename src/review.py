@@ -235,6 +235,9 @@ def review(cfg, sheet, woo, api_key, again=False):
     learned = [o for o in sheet.overrides(30) if o.get("Your decision")]
     theme = current_theme(cfg)
     sheet.plain_columns(["Claude's call", "Why"])
+    moved, gone = sheet.move_finished()          # Review keeps only rows that need a decision
+    if moved or gone:
+        print(f"[tidy] {moved} finished rows moved to the Done tab, {gone} out-of-stock rows removed")
     todo = []
     all_rows = sheet.rows()
     print(f"{len(all_rows)} rows in Review; statuses: "

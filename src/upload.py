@@ -325,6 +325,8 @@ def main():
     plugin = woo.seo_plugin()
     seo_note = f"SEO fields written for {plugin}" if plugin in SEO_KEYS else "no SEO plugin found, so only titles, descriptions and alt text were set"
     sheet.log("upload", f"{len(todo)} approved rows: {done} uploaded, {failed} errors ({seo_note})")
+    moved, gone_now = sheet.move_finished()   # Review keeps only rows that need a decision
+    print(f"[tidy] {moved} finished rows moved to the Done tab, {gone_now} out-of-stock rows removed")
     if uploaded:                        # a look at the new products as shoppers see them
         from .postcheck import check
         lines, bad = check(woo, uploaded)

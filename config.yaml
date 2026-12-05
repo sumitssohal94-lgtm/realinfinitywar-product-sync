@@ -31,8 +31,8 @@ search:
   max_new_rows_per_run: 15   # most suggestions added to the sheet per run
 
 filters:
-  min_orders: 100
-  min_rating: 4.3            # out of 5
+  min_orders: 0              # new products have few sales yet: any number is fine (Dec 5)
+  min_rating: 4.0            # out of 5; products with no reviews yet are allowed (Dec 5)
   cost_min: 1.00             # AliExpress price, before shipping (USD)
   cost_max: 150.00
   max_delivery_days: 25

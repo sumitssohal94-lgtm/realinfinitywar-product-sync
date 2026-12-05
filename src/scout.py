@@ -145,8 +145,8 @@ def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_lis
         raise Skip("store not on whitelist")
     if p["store_id"] in {str(s) for s in f["store_blacklist"]}:
         raise Skip("store blacklisted")
-    rating = p["rating"] if p["rating"] is not None else candidate["rating"]
-    if rating is not None and rating < f["min_rating"]:
+    rating = p["rating"] if p["rating"] else candidate["rating"]
+    if rating and rating < f["min_rating"]:          # 0 or none = no reviews yet: allowed
         raise Skip("rating too low", f"rating {rating}")
     orders = p["orders"] if p["orders"] is not None else candidate["orders"]
     if orders is not None and orders < f["min_orders"]:

@@ -22,6 +22,9 @@ HISTORY = ["When (UTC)", "Event", "Product ID", "Title", "AliExpress", "Photo fi
 # Fingerprints of the photos of the products already in the store (hidden tab).
 INDEX = ["Product", "Name", "Link", "Photos", "Fingerprints"]
 # Products kept out of a themed list but worth keeping for later; tick Bring back to re-check them.
+# Finished rows: uploaded or already in the store. Kept here for reference, out of the Review tab.
+DONE = ["Moved (UTC)", "Status", "Title", "Price", "Store link", "AliExpress", "Product ID", "Category", "Tags",
+        "Claude's call", "Found"]
 # What the owner decided where it differed from Claude's call: the review learns from it.
 OVERRIDES = ["When (UTC)", "Product ID", "Title", "Claude's call", "Claude's reason", "Your decision", "Your note (why)"]
 ASIDE = ["Bring back", "Image", "Title", "Reason", "AliExpress", "Product ID", "Code", "Set aside (UTC)"]
@@ -266,6 +269,37 @@ class Sheet:
             {"deleteDimension": {"range": {"sheetId": ws.id, "dimension": "ROWS", "startIndex": n - 1, "endIndex": n}}}
             for n in sorted(numbers, reverse=True)]})
 
+    def move_finished(self):
+        """The Review tab keeps only rows that need a decision. Uploaded and already-in-store rows
+        go to the Done tab; out-of-stock rows leave (History remembers them, so they're never
+        suggested again). Returns (moved to Done, out of stock removed)."""
+        values = self.review.get_all_values(value_render_option="FORMULA")
+        if len(values) < 2:
+            return 0, 0
+        idx = {h: i for i, h in enumerate(values[0])}
+
+        def get(r, h):
+            i = idx.get(h)
+            return r[i] if i is not None and i < len(r) else ""
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+        done, gone, remove = [], [], []
+        for n, r in enumerate(values[1:], start=2):
+            status = str(get(r, "Status")).strip().upper()
+            pid = str(get(r, "Product ID")).lstrip("'")
+            if status.startswith(("UPLOADED", "ALREADY IN STORE")):
+                done.append([now, get(r, "Status"), str(get(r, "Title")).lstrip("'"), get(r, "Price"), get(r, "Store link"),
+                             get(r, "AliExpress"), "'" + pid, get(r, "Category"), get(r, "Tags"),
+                             get(r, "Claude's call"), get(r, "Found")])
+                remove.append(n)
+            elif status.startswith(("OUT OF STOCK", "SKIPPED: OUT OF STOCK")) and pid:
+                gone.append({"Event": "OUT OF STOCK", "Product ID": pid, "Title": str(get(r, "Title")).lstrip("'")})
+                remove.append(n)
+        if done:
+            self._append(self._tab("Done", DONE), done)
+        self.add_history(gone)
+        self.remove_review_rows(remove)
+        return len(done), len(gone)
+
     def remove_review_rows(self, numbers):
         if numbers:
             self.book.batch_update({"requests": [
@@ -363,6 +397,12 @@ class Sheet:
             ws.update(values=[RULE_HEADERS] + [list(r) for r in START], range_name="A1")
             self.book.batch_update({"requests": [_width(ws.id, 0, 110), _width(ws.id, 1, 620), _width(ws.id, 2, 220)]})
         values = ws.get_all_values()[1:]
+        from .rulebook import REPLACED
+        cells = [{"range": f"B{n}", "values": [[REPLACED[r[1].strip()]]]}
+                 for n, r in enumerate(values, start=2) if len(r) > 1 and r[1].strip() in REPLACED]
+        if cells:                                   # a rule the owner has since changed
+            ws.batch_update(cells)
+            values = ws.get_all_values()[1:]
         return [(r[0], r[1]) for r in values if len(r) > 1 and r[1].strip()]
 
     def add_rules(self, rows):
@@ -430,6 +470,9 @@ class DrySheet:
 
     def remove_review_rows(self, numbers):
         pass
+
+    def move_finished(self):
+        return 0, 0
 
     def rows(self):
         return self.real.rows() if self.real else []
