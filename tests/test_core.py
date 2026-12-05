@@ -10,7 +10,7 @@ from src.pricing import price_for, scaled
 from src.scout import run_settings
 from src.sheet import DrySheet, HEADERS
 from src.upload import (apply_edits, build_product, row_category_ids, row_tags,
-                        seo_image_url, seo_meta)
+                        seo_image_url, seo_meta, upload_row)
 from src.util import load_config
 
 CFG = load_config()
@@ -104,6 +104,29 @@ def test_upload_uses_the_sheets_tags_and_categories():
     assert row_category_ids(CFG, old, {"Category": "Keychain"}, cat) == [8]
     cfg = {**CFG, "categories": {**CFG["categories"], "always_add": ["Fresh Arrivals"]}}
     assert row_category_ids(cfg, new, {"Category": ""}, cat) == [3, 11]
+
+
+def test_only_tags_that_will_be_applied_wait_for_an_ok():
+    class Stop(Exception):
+        pass
+
+    class AE:
+        def product_get(self, *a, **k):
+            raise Stop        # got past the tag check
+
+    cat = Catalog(CATS, TAGS, CFG)
+    def gate(theme, new_tags, tags):
+        row = {"Status": "NEW", "Tags": tags, "Category": "Collectibles > Keychain", "Title": "x",
+               "Data": json.dumps({"v": 3, "product_id": "1", "theme": theme, "new_tags": new_tags})}
+        try:
+            return upload_row(CFG, AE(), None, cat, row)["Status"]
+        except Stop:
+            return "through"
+    # Minions and Stranger Things products carry only the show's tag, so their character tags need no OK
+    assert gate("Minions", ["Despicable Me", "Stuart", "Minions"], "Despicable Me, Stuart, Minion, Minions") == "through"
+    assert gate("Stranger Things", ["Eleven", "Dustin", "Stranger Things"], "Eleven, Dustin, Stranger Things") == "through"
+    # a new tag that would really go on the product still waits
+    assert gate("", ["Squirrel Girl"], "MARVEL, Squirrel Girl").startswith("NEW (new tags: Squirrel Girl)")
 
 
 def test_tag_ids_reuse_existing_tags_and_create_only_new_ones():

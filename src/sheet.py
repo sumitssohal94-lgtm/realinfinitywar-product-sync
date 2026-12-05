@@ -48,7 +48,8 @@ class Sheet:
     def __init__(self, service_account_json, sheet_id):
         creds = Credentials.from_service_account_info(
             json.loads(service_account_json), scopes=["https://www.googleapis.com/auth/spreadsheets"])
-        self.book = gspread.authorize(creds).open_by_key(sheet_id)
+        # Google allows 60 writes a minute; when a run goes faster it waits and retries instead of failing.
+        self.book = gspread.authorize(creds, http_client=gspread.BackOffHTTPClient).open_by_key(sheet_id)
         added = self._add_new_columns()
         self.review = self._tab("Review", HEADERS, setup=self._format_review)
         self.logtab = self._tab("Log", ["Time (UTC)", "Job", "Message"])

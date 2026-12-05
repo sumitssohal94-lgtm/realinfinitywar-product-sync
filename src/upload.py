@@ -201,7 +201,13 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
     approved = {tag_key(t) for t in (cfg.get("tags") or {}).get("approved_new") or []}
     store_tags = {tag_key(t) for t in catalog.tags}
     blocked = {tag_key(t) for t in (cfg.get("tags") or {}).get("never") or []}
-    pending = [t for t in data.get("new_tags") or [] if tag_key(t) not in store_tags | approved | blocked]
+    # Only tags that will really go on the product need an OK: the show-tag-only themes (Minions,
+    # Stranger Things...) and the category limits drop character and other tags before upload.
+    names = split_tags(row.get("Tags")) or list(data.get("new_tags") or [])
+    paths = row_category_paths(cfg, data, row, catalog)
+    used = {tag_key(t) for t in show_tags_only(cfg, restrict_tags(cfg, names, paths, row.get("Title", "")), data.get("theme"))}
+    pending = [t for t in data.get("new_tags") or []
+               if tag_key(t) in used and tag_key(t) not in store_tags | approved | blocked]
     if pending:
         return {"Status": "NEW (new tags: " + ", ".join(pending) + ") - waiting for your OK on these tags"}
     store = cfg["store"]
