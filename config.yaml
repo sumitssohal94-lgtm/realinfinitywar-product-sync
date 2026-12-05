@@ -141,6 +141,16 @@ tags:
   # category or title matches the pattern.
   only_for:
     Cosplay: "cosplay|costume|mask|wig|prop|lenses|bodysuit|zentai"
+  # One spelling per character, so filters don't split (short first names that could mean anyone).
+  rename:
+    Dustin: Dustin Henderson
+    Mike: Mike Wheeler
+    Lucas: Lucas Sinclair
+    Hopper: Jim Hopper
+    Will: Will Byers
+    Max: Max Mayfield
+    Steve: Steve Harrington
+    Eddie: Eddie Munson
   never: [Collectible, T-Shirt, Hoodie, Keychain, Poster, Wall Art, Action Figure, Mask, Black, Vintage, Stress Relief, "Captain America: The First Avenger", Collectible Figure, Birthday, Limited Edition, Cold Colour Change, Waterproof, Desktop Decor, Retro Comics, Gamerverse, "Avengers: Infinity War", Avengers Infinity War, Let There Be Carnage]
 
 ai:

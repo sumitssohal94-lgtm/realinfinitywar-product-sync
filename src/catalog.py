@@ -104,13 +104,16 @@ def tag_key(name):
 def restrict_tags(cfg, names, category_paths, title=""):
     """Drop tags that only belong on some kinds of product (Cosplay: costumes, masks, wigs, props)."""
     rules = (cfg.get("tags") or {}).get("only_for") or {}
+    rename = {tag_key(k): v for k, v in ((cfg.get("tags") or {}).get("rename") or {}).items()}
     text = " ".join(category_paths) + " " + (title or "")
     out = []
     for name in names:
+        name = rename.get(tag_key(name), name)          # one spelling per character: Dustin -> Dustin Henderson
         pattern = next((pat for tag, pat in rules.items() if tag_key(tag) == tag_key(name)), None)
         if pattern and not re.search(pattern, text, re.I):
             continue
-        out.append(name)
+        if tag_key(name) not in {tag_key(o) for o in out}:
+            out.append(name)
     return out
 
 

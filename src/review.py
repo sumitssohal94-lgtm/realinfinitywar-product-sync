@@ -172,6 +172,37 @@ def apply_fixes(cfg, row, data, fixes, catalog, theme):
     return cells, notes
 
 
+def _norm_title(t):
+    return re.sub(r"[^a-z0-9]+", " ", (t or "").lower().lstrip("'")).strip()
+
+
+def duplicates(all_rows, todo):
+    """{row: the row it duplicates}: same main photo or same title as another waiting or uploaded row.
+    Of two waiting rows the one with fewer orders (then the lower rating) is the duplicate."""
+    def score(r):
+        return (to_float(r.get("Orders")) or 0, to_float(r.get("Rating")) or 0)
+    seen_photo, seen_title, out = {}, {}, {}
+    waiting_rows = {n for n, _, _ in todo}
+    ordered = sorted(((n, r) for n, r in all_rows if r.get("Data")),
+                     key=lambda nr: (nr[0] in waiting_rows, tuple(-x for x in score(nr[1]))))
+    for n, r in ordered:                     # uploaded rows first, then the best waiting ones
+        try:
+            photo = (json.loads(r["Data"]).get("gallery") or [""])[0]
+        except ValueError:
+            photo = ""
+        title = _norm_title(r.get("Title"))
+        first = seen_photo.get(photo) if photo else None
+        first = first or (seen_title.get(title) if title else None)
+        if first and n in waiting_rows and r["Status"].strip().upper() != "UPLOADED (LIVE)":
+            out[n] = first
+            continue
+        if photo:
+            seen_photo.setdefault(photo, n)
+        if title:
+            seen_title.setdefault(title, n)
+    return out
+
+
 def mix_note(rows):
     """'31 of 60 are Action Figures' when one product type is more than 40% of the list."""
     leaves = Counter()
@@ -190,8 +221,10 @@ def review(cfg, sheet, woo, api_key, again=False):
     from .scout import current_theme
     catalog = Catalog(woo.categories(), woo.tags(), cfg)
     rules = sheet.rules(reset=bool(env("RULES_RESET", required=False)))
-    # every theme in the settings has its rule in the rulebook
-    missing = []
+    # rules added to the starting set since the tab was made, and every theme's rule
+    from .rulebook import START
+    texts = {r.strip() for _, r in rules}
+    missing = [r for r in START if r[1].strip() not in texts and r[2].startswith("Claude")]
     for t in (cfg.get("themes") or {}).values():
         if not any(f"{t['name'].lower()} theme" in r.lower() for _, r in rules):
             who = ", ".join(c for c in t["characters"] if "logo" not in c.lower())
@@ -219,6 +252,7 @@ def review(cfg, sheet, woo, api_key, again=False):
         print("[review] nothing new to review")
         return ""
     medians = price_medians(woo, catalog)
+    dupes = duplicates(all_rows, todo)
     updates, calls, fixed, flagged, waiting_ok = {}, Counter(), [], Counter(), []
     themes = {t["name"].lower(): t for t in (cfg.get("themes") or {}).values()}
     for i in range(0, len(todo), BATCH):
@@ -238,6 +272,9 @@ def review(cfg, sheet, woo, api_key, again=False):
             hard = hard_checks(cfg, {**row, **cells}, data, medians, catalog)
             if a.get("other_brand") is True:
                 hard.append("shows another company's brand")
+            if n in dupes:                          # the same product twice in the sheet: keep the better one
+                call, why = "Reject", f"Same product as row {dupes[n]}, which has more orders or a better rating. " + why
+                hard = []
             only_okays = hard and all(h in ("new tags to approve", "needs a new category") for h in hard)
             if call == "Approve" and only_okays:
                 call = "Your call"
