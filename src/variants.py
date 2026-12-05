@@ -109,7 +109,7 @@ def size_sort_key(label):
 NAMING_PROMPT = """You name the product options of an online store so shoppers understand them.
 The supplier labelled options with its own codes, letters, numbers or Chinese pinyin.
 
-PRODUCT: {title}
+PRODUCT: {title}{hints}
 OPTIONS (each value: the supplier's label, then AliExpress's standard value in brackets, which is often wrong):
 {options}
 
@@ -153,7 +153,7 @@ def _clean(text, limit=32):
     return text[:limit].strip()
 
 
-def name_options(api_key, cfg, title, skus, most_photos=16):
+def name_options(api_key, cfg, title, skus, most_photos=16, hints=()):
     """The plan for this product's options:
     {"options": {name: {"kind", "name", "labels": {value: label}, "photo_ok": {value: bool}}}}"""
     table = option_table(skus)
@@ -173,7 +173,8 @@ def name_options(api_key, cfg, title, skus, most_photos=16):
         return plan
     listing = "\n".join(f"- {n}: " + " | ".join(f"{v} [{std}]" if std and std != v else v for v, std, _ in rows)
                         for n, rows in others.items())
-    content = [{"type": "text", "text": NAMING_PROMPT.format(title=title, options=listing)}]
+    hint = f"\nCHARACTERS AND TAGS OF THIS PRODUCT: {', '.join(hints)}" if hints else ""
+    content = [{"type": "text", "text": NAMING_PROMPT.format(title=title, options=listing, hints=hint)}]
     shown = [(n, v, url) for n, rows in others.items() for v, _, url in rows if url][:most_photos]
     loaded = {ph["url"]: ph for ph in ai.load_photos(list(dict.fromkeys(u for _, _, u in shown)), max_side=360)}
     for n, v, url in shown:

@@ -236,7 +236,11 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
     if vision["fit_score"] < f["min_fit_score"]:
         raise Skip("low fit score", f"fit {vision['fit_score']}: {vision['fit_reason']}")
     if theme:
-        vision["tags"] = list(dict.fromkeys(vision["tags"] + [theme["tag"]] + ([theme["character_tag"]] if theme.get("character_tag") else [])))
+        # The theme's character tag (Doctor Doom) only when that character is on the product itself.
+        char = theme.get("character_tag")
+        shown = " ".join(vision.get("raw_characters") or vision.get("characters") or []).lower()
+        extra = [char] if char and char.split()[-1].lower() in shown else []
+        vision["tags"] = list(dict.fromkeys(vision["tags"] + [theme["tag"]] + extra))
     known_tags = {tag_key(t) for t in catalog.tags}
     new_tags = [t for t in vision["tags"] if tag_key(t) not in known_tags]
     clean = vision["clean_images"]
@@ -277,7 +281,7 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
     alts = seo.pop("alts")
     seo["tags"] = vision["tags"]
     # The options as shoppers will see them: colour names from the photos, readable sizes.
-    plan = options_.name_options(api_key, cfg, seo["title"], skus) if len(skus) > 1 else None
+    plan = options_.name_options(api_key, cfg, seo["title"], skus, hints=vision["tags"]) if len(skus) > 1 else None
     named = options_.apply_plan(skus, plan)
 
     data = {

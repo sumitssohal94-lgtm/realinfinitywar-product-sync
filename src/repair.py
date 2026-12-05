@@ -113,7 +113,8 @@ def plan_product(ae, cfg, api_key, woo, product, paths):
     matched = [s for _, s in rows if s]
     if not matched:
         return {"product": product, "skip": "its AliExpress options no longer match"}
-    plan = variants.name_options(api_key, cfg, html.unescape(product["name"]), matched)
+    plan = variants.name_options(api_key, cfg, html.unescape(product["name"]), matched,
+                                 hints=[html.unescape(t["name"]) for t in product.get("tags") or []])
     opts = plan["options"]
 
     changes, seen = [], {}

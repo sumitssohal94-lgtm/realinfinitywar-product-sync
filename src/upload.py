@@ -242,7 +242,7 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
     api_key = env("ANTHROPIC_API_KEY", required=False)
     plan = data.get("variant_plan")
     if plan is None and len(skus) > 1 and api_key:
-        plan = variants.name_options(api_key, cfg, seo["title"], skus)
+        plan = variants.name_options(api_key, cfg, seo["title"], skus, hints=split_tags(row.get("Tags")))
     skus = variants.apply_plan(skus, plan)
     if variants.needs_chart(paths, skus, seo["title"]):
         chart, why = variants.build_chart(api_key, cfg, p.get("detail_images") or [], skus, paths, seo["title"])
