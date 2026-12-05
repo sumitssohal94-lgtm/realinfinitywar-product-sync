@@ -122,6 +122,22 @@ def option_kind(name):
         return "color"
     if re.search(r"\bsize\b|shoe size|ring size", n):
         return "size"
+    if re.search(r"\bdesign\b|\bpattern\b|\bprint\b", n):
+        return "pattern"
+    return None
+
+
+WEARABLE = re.compile(r"cloth|topwear|tshirt|hood|sweat|jacket|cosplay|costume|innerwear|swim|pajama|dress|pants|"
+                      r"shorts|socks|footwear|slipper|sandal|shoe|mask|wig|cap|hat|beanie|glove|scarf|sunglass", re.I)
+
+
+def size_age(size):
+    """'120 cm (5-6 Y)' and '3T' are children's sizes; '170 cm (adult)' is an adult's."""
+    s = size or ""
+    if re.search(r"\(adult\)", s, re.I):
+        return "ADULT"
+    if re.search(r"\d\s*Y\)|\b\d{1,2}(-\d{1,2})? Y\b|^\d{1,2}T$", s):
+        return "KIDS"
     return None
 
 
@@ -166,6 +182,10 @@ def build_items(cfg, store, paths):
         if g.get("age_group"):
             base["age_group"] = AGE[g["age_group"]]
             base["gender"] = GENDER[g["gender"]]
+        elif WEARABLE.search(" ".join(cat_paths)):        # Google asks clothing and accessories for both
+            kids = re.search(r"\bkids?\b|\bboys?\b|\bgirls?\b|children|toddler", p.get("name") or "", re.I)
+            base["age_group"] = AGE["kids"] if kids else AGE["adult"]
+            base["gender"] = GENDER["unisex"]
         # options a simple product has only one value of (its colour, its size)
         for a in p.get("attributes") or []:
             kind = option_kind(a.get("name"))
@@ -179,11 +199,20 @@ def build_items(cfg, store, paths):
                 continue
             for v in live:
                 item = dict(base)
+                item["item_group_title"] = base["title"]
                 mpn = meta(v, "_riw_mpn") or (v.get("sku") if str(v.get("sku") or "").startswith("RIW-") else None)
+                options = []
                 for a in v.get("attributes") or []:
                     kind = option_kind(a.get("name"))
                     if kind and a.get("option"):
                         item[kind] = str(a["option"])[:100]
+                    if a.get("option"):
+                        options.append({"name": str(a.get("name"))[:100], "value": str(a["option"])[:100]})
+                if options:
+                    item["variant_options"] = options
+                age = size_age(item.get("size"))
+                if age and "age_group" in item:              # a costume sold in kids' and adult sizes
+                    item["age_group"] = AGE["kids"] if age == "KIDS" else AGE["adult"]
                 own = (v.get("image") or {}).get("src")
                 pics = ([own] if own else []) + [i for i in images if i != own]
                 item.update(offer_id=f"{p['id']}_{v['id']}", item_group_id=str(p["id"]),
@@ -269,6 +298,8 @@ class Merchant:
         for k in ("price", "sale_price"):
             if k in attrs:
                 attrs[k] = Price(**attrs[k])
+        if "variant_options" in attrs:
+            attrs["variant_options"] = [mp.ProductAttributes.VariantOption(**o) for o in attrs["variant_options"]]
         return mp.ProductInput(offer_id=offer_id, content_language=LANGUAGE, feed_label=FEED_LABEL,
                                product_attributes=mp.ProductAttributes(**attrs))
 

@@ -9,13 +9,13 @@ from google.oauth2.service_account import Credentials
 from .util import dump_debug, sheet_text
 
 HEADERS = [
-    "Approve", "Reject", "Status", "Image", "Title", "Design", "Price", "Cost+Ship", "Margin", "Fit",
+    "Approve", "Reject", "Status", "Image", "Title", "Design", "Variants", "Price", "Cost+Ship", "Margin", "Fit",
     "Orders", "Rating", "Store", "Clean photos", "Brand risk", "AI note",
     "SEO title", "Meta description", "Keyword",
     "AliExpress", "Product ID", "Category", "Tags", "Similar in store", "Store link", "Found", "Data",
 ]
 COL = {h: i + 1 for i, h in enumerate(HEADERS)}
-WIDTHS = {"Image": 110, "Title": 260, "AI note": 220, "SEO title": 260, "Meta description": 340, "Keyword": 160,
+WIDTHS = {"Image": 110, "Title": 260, "Variants": 260, "AI note": 220, "SEO title": 260, "Meta description": 340, "Keyword": 160,
           "Category": 240, "Tags": 220, "Similar in store": 150}
 # Everything the finder has ever suggested, and what you rejected. Its memory.
 HISTORY = ["When (UTC)", "Event", "Product ID", "Title", "AliExpress", "Photo fingerprints", "Photos", "Code"]

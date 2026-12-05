@@ -191,7 +191,7 @@ def test_build_variable_product_with_seo():
     assert payload["name"] == SEO["title"] and payload["slug"] == "hero-logo-tee"
     assert payload["short_description"] == "A soft cotton tee." and payload["tags"] == [{"id": 3}, {"id": 4}]
     assert payload["images"] == [{"src": "https://ae01.alicdn.com/kf/Sabc1/hero-logo-tee-1.jpg",
-                                  "name": SEO["title"], "alt": "Hero logo tee front view"}]
+                                  "name": "hero-logo-tee-1", "alt": "Hero logo tee front view"}]
     # Size is a variant option, so the duplicate "Size" spec is dropped; Material is added as a visible detail.
     assert payload["attributes"] == [
         {"name": "Size", "options": ["M", "L"], "variation": True, "visible": True},
@@ -199,7 +199,7 @@ def test_build_variable_product_with_seo():
     meta = {m["key"]: m["value"] for m in payload["meta_data"]}
     assert meta["_yoast_wpseo_title"] == SEO["seo_title"] and meta["_yoast_wpseo_focuskw"] == "hero logo tee"
     assert meta["_yoast_wpseo_metadesc"] == SEO["meta_description"]
-    assert {v["regular_price"] for v in variations} == {"16.99", "18.99"}  # 6*2+4 -> 16.99; 7*2+4 -> 18.99
+    assert {v["regular_price"] for v in variations} == {"18.99"}  # one price for every size: the dearer one (7*2+4)
 
 
 def test_build_simple_product_and_sheet_edits():
@@ -940,3 +940,39 @@ def test_upload_keeps_only_the_designs_options_and_uses_your_codes():
     assert [v["sku"] for v in variations] == [f"{code}-01", f"{code}-02"]
     assert all({"key": "_riw_mpn", "value": v["sku"]} in v["meta_data"] for v in variations)
     assert not any("1005" in v["sku"] for v in variations)                             # no AliExpress number on show
+
+
+def test_size_labels_and_order():
+    from src.variants import size_label, size_sort_key
+    assert size_label("150 80A") == "150 cm (11-12 Y)"
+    assert size_label("Kids 130cm") == "130 cm (7-8 Y)"
+    assert size_label("11-12T(Szie 160)") == "160 cm (11-12 Y)"
+    assert size_label("3T（户外运动）") == "3T"
+    assert size_label("170 92A") == "170 cm (adult)"
+    assert size_label("M (3-5Years Boy)") == "M (3-5 Y)"
+    assert size_label("xxxl") == "XXXL" and size_label("Universal sizing") == "One Size"
+    labels = [size_label(v) for v in ["150", "100", "170 92A", "120"]]
+    assert sorted(labels, key=size_sort_key) == ["100 cm (3-4 Y)", "120 cm (5-6 Y)", "150 cm (11-12 Y)", "170 cm (adult)"]
+    assert sorted(["XL", "S", "XXL", "M"], key=size_sort_key) == ["S", "M", "XL", "XXL"]
+
+
+def test_apply_plan_renames_merges_and_prices_per_colour():
+    from src.variants import apply_plan, group_costs, group_key, option_values
+    skus = [
+        {"sku_id": "1", "price": 10.0, "props": [{"name": "Color", "value": "wy1", "image": "a.jpg"}, {"name": "Size", "value": "120"}]},
+        {"sku_id": "2", "price": 11.0, "props": [{"name": "Color", "value": "wy1", "image": "a.jpg"}, {"name": "Size", "value": "100"}]},
+        {"sku_id": "3", "price": 9.0, "props": [{"name": "Color", "value": "1PCS", "image": "b.jpg"}, {"name": "Size", "value": "100"}]},
+        {"sku_id": "4", "price": 8.0, "props": [{"name": "Color", "value": "1Pcs", "image": "b.jpg"}, {"name": "Size", "value": "100"}]},
+    ]
+    plan = {"options": {
+        "Color": {"kind": "color", "name": "Color", "labels": {"wy1": "Pink", "1PCS": "Lavender", "1Pcs": "Lavender"},
+                  "photo_ok": {"wy1": True, "1PCS": False, "1Pcs": False}},
+        "Size": {"kind": "size", "name": "Size", "labels": {"120": "120 cm (5-6 Y)", "100": "100 cm (3-4 Y)"}, "photo_ok": {}}}}
+    out = apply_plan(skus, plan)
+    assert len(out) == 3                                             # the two 'Lavender' values became one
+    assert {s["sku_id"] for s in out} == {"1", "2", "4"}             # the cheaper of the two was kept
+    assert option_values(out) == {"Color": ["Pink", "Lavender"], "Size": ["100 cm (3-4 Y)", "120 cm (5-6 Y)"]}
+    assert all(not p["image"] for s in out for p in s["props"] if p["value"] == "Lavender")   # bad photo dropped
+    costs = group_costs(out)
+    assert costs[group_key(out[0]["props"])] in (11.0, 8.0)
+    assert costs[(("Color", "Pink"),)] == 11.0                       # both Pink sizes sell at the dearer cost

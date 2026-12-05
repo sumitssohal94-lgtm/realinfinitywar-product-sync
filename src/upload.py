@@ -4,7 +4,7 @@ import re
 
 import requests
 
-from . import ai
+from . import ai, variants
 from .aliexpress import AliExpress, parse_product, select_skus
 from .auth import ensure_token
 from .catalog import (Catalog, canonical_tags, match_categories, split_categories,
@@ -121,7 +121,11 @@ def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(),
             return {"regular_price": f"{compare:.2f}", "sale_price": f"{price:.2f}"}
         return {"regular_price": f"{price:.2f}"}
 
-    images = list(dict.fromkeys(data["gallery"] + data["variant_images"]))[: cfg["images"]["max_total"]]
+    # every colour keeps its own photo: those come right after the main gallery
+    own = [next((p["image"] for p in s["props"] if p.get("image")), "") for s in skus] if len(skus) > 1 else []
+    gallery = data["gallery"][: cfg["images"]["max_gallery"]]
+    images = list(dict.fromkeys(gallery + [u for u in own if u] + data["variant_images"]))
+    images = images[: max(cfg["images"]["max_total"], len(dict.fromkeys(gallery + [u for u in own if u])))]
     payload = {
         "name": seo["title"],
         "slug": seo["slug"],
@@ -131,7 +135,7 @@ def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(),
         "description": seo["description_html"],
         "images": [{
             "src": seo_image_url(url, seo["slug"], i) if rename_images else url,
-            "name": seo["title"],
+            "name": f'{seo["slug"]}-{i}',            # how each variant finds its photo afterwards
             "alt": data["alts"].get(url) or seo["title"],
         } for i, url in enumerate(images, start=1)],
         "tags": [{"id": t} for t in tag_ids],
@@ -145,13 +149,8 @@ def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(),
     if category_ids:
         payload["categories"] = [{"id": c} for c in category_ids]
 
-    options = {}
-    for s in skus:
-        for p in s["props"]:
-            options.setdefault(p["name"], [])
-            if p["value"] not in options[p["name"]]:
-                options[p["name"]].append(p["value"])
-    options = {k: v for k, v in options.items() if v}
+    options = {k: v for k, v in variants.option_values(skus).items() if v}
+    group_cost = variants.group_costs(skus)          # every size of a colour sells at one price
     variable = len(skus) > 1 and bool(options)
 
     attributes = [{"name": n, "options": v, "variation": True, "visible": True} for n, v in options.items()] if variable else []
@@ -177,9 +176,9 @@ def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(),
             "stock_status": "instock",
             "meta_data": [{"key": "_ae_sku_id", "value": s["sku_id"]}, {"key": "_ae_sku_attr", "value": s["sku_attr"]},
                           {"key": "_riw_mpn", "value": variant_code(code, i)}],
-            **prices(s["price"]),
+            **prices(group_cost.get(variants.group_key(s["props"]), s["price"])),
         }
-        img = next((p["image"] for p in s["props"] if p["image"] in data["variant_images"]), None)
+        img = next((p["image"] for p in s["props"] if p.get("image") and p["image"] in images), None)
         if img:
             v["_image_url"] = img
         variations.append(v)
@@ -238,6 +237,20 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
     first_image = (data["gallery"] + data["variant_images"])[0]
     renamed = seo_image_url(first_image, seo["slug"], 1)
     paths = row_category_paths(cfg, data, row, catalog)
+
+    # Options shoppers understand: colour names, readable sizes, a photo per colour.
+    api_key = env("ANTHROPIC_API_KEY", required=False)
+    plan = data.get("variant_plan")
+    if plan is None and len(skus) > 1 and api_key:
+        plan = variants.name_options(api_key, cfg, seo["title"], skus)
+    skus = variants.apply_plan(skus, plan)
+    if variants.needs_chart(paths, skus, seo["title"]):
+        chart, why = variants.build_chart(api_key, cfg, p.get("detail_images") or [], skus, paths, seo["title"])
+        if chart:
+            seo = {**seo, "description_html": variants.with_chart(seo["description_html"], chart)}
+        elif not row["Status"].strip().upper().startswith("UPLOAD WITHOUT CHART"):
+            return {"Status": "NEEDS SIZE CHART: the supplier gives none. To upload anyway, set Status to "
+                              "UPLOAD WITHOUT CHART."}
     payload, variations, images = build_product(
         cfg, data, skus, seo, to_float(row["Price"]), [catalog.all_paths[c] for c in paths],
         tag_ids=woo.tag_ids(row_tags(cfg, data, row, catalog)), seo_plugin=woo.seo_plugin(),
@@ -245,12 +258,12 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
     )
     product = woo.create_product(payload)
     if variations:
-        uploaded = product.get("images", [])
-        image_ids = {url: img["id"] for url, img in zip(images, uploaded)} if len(uploaded) == len(images) else {}
+        uploaded = {img.get("name"): img["id"] for img in product.get("images", [])}
+        names = {url: f'{seo["slug"]}-{i}' for i, url in enumerate(images, start=1)}
         for v in variations:
             url = v.pop("_image_url", None)
-            if url in image_ids:
-                v["image"] = {"id": image_ids[url]}
+            if url and uploaded.get(names.get(url)):
+                v["image"] = {"id": uploaded[names[url]]}
         try:
             woo.create_variations(product["id"], variations)
         except Exception:
@@ -273,7 +286,7 @@ def main():
     note_review(sheet)                  # rows ticked Reject leave Review and are remembered
     todo = [(n, r) for n, r in sheet.rows()
             if r["Approve"].upper() == "TRUE" and r["Reject"].upper() != "TRUE"
-            and (r["Status"].strip().upper() in READY or r["Status"].strip().upper().startswith(("NEW", "NEEDS CATEGORY")))
+            and (r["Status"].strip().upper() in READY or r["Status"].strip().upper().startswith(("NEW", "NEEDS CATEGORY", "NEEDS SIZE CHART", "UPLOAD WITHOUT CHART")))
             and r["Data"]]
     if not todo:
         print("Nothing approved to upload.")

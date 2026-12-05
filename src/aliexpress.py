@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import re
 import time
 
 import requests
@@ -137,6 +138,9 @@ def parse_search(raw):
     return results
 
 
+DETAIL_IMG = re.compile(r"(?:https?:)?//[^\"'\s<>]+?\.(?:jpg|jpeg|png|webp)", re.I)
+
+
 def parse_product(raw):
     base = find_key(raw, "ae_item_base_info_dto") or {}
     media = find_key(raw, "ae_multimedia_info_dto") or {}
@@ -153,6 +157,7 @@ def parse_product(raw):
         props = [{
             "name": (p.get("sku_property_name") or "Option").strip(),
             "value": (p.get("property_value_definition_name") or p.get("sku_property_value") or "").strip(),
+            "std": (p.get("sku_property_value") or "").strip(),       # AliExpress's own name for the value
             "image": p.get("sku_image") or "",
         } for p in props_raw if isinstance(p, dict)]
         skus.append({
@@ -173,6 +178,15 @@ def parse_product(raw):
                 specs.append((name, value))
 
     images = [u.strip() for u in str(media.get("image_urls") or "").split(";") if u.strip()]
+    # The seller's description: its pictures often include the size chart.
+    detail_images = []
+    for chunk in (str(base.get("detail") or ""), str(base.get("mobile_detail") or "")):
+        for url in DETAIL_IMG.findall(chunk):
+            url = url.replace("\\/", "/")
+            url = "https:" + url if url.startswith("//") else url
+            if url not in detail_images:
+                detail_images.append(url)
+    package = find_key(raw, "package_info_dto") or {}
     orders = to_float(first(base, "sales_count", "order_count"))
     return {
         "product_id": str(base.get("product_id") or ""),
@@ -184,6 +198,8 @@ def parse_product(raw):
         "images": images,
         "specs": specs[:30],
         "skus": skus,
+        "detail_images": detail_images[:20],
+        "weight_kg": to_float(package.get("gross_weight")),
         "store_id": str(store.get("store_id") or ""),
         "store_name": store.get("store_name") or "",
     }

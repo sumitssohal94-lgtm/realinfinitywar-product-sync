@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from itertools import zip_longest
 
 from . import ai
+from . import variants as options_
 from .aliexpress import (AliExpress, parse_freight, parse_product, parse_search,
                          pick_shipping, select_skus)
 from .auth import ensure_token
@@ -275,6 +276,9 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
         raise Skip("off theme", f"its title names no {theme['name']} character: {seo['title'][:80]}")
     alts = seo.pop("alts")
     seo["tags"] = vision["tags"]
+    # The options as shoppers will see them: colour names from the photos, readable sizes.
+    plan = options_.name_options(api_key, cfg, seo["title"], skus) if len(skus) > 1 else None
+    named = options_.apply_plan(skus, plan)
 
     data = {
         "v": 3, "product_id": pid,
@@ -284,7 +288,7 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
         "suggested_price": price, "cost_snapshot": cheapest["price"], "categories": vision["categories"],
         "theme": theme["name"] if theme else None, "new_tags": new_tags,
         "needs_category": vision["suggested_category"] if vision["category_fit"] == "none" else None,
-        "gallery": gallery, "variant_images": clean_variants, "alts": alts, "seo": seo,
+        "gallery": gallery, "variant_images": clean_variants, "alts": alts, "seo": seo, "variant_plan": plan,
         "photos": [[photo["url"], " ".join(photo["prints"])] for photo in main_photos],
     }
     memory.remember(pid, seo["title"], main_photos)
@@ -298,6 +302,7 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
         "Image": f'=IMAGE("{gallery[0]}")',
         "Title": sheet_text(seo["title"]),
         "Design": sheet_text(design["name"]) if design else "",
+        "Variants": sheet_text(options_.summary(named)) if len(named) > 1 else "",
         "Price": price,
         "Cost+Ship": round(base, 2),
         "Margin": f"{margin(price, base):.0%}",
