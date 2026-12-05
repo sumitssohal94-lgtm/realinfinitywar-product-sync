@@ -22,7 +22,12 @@ CJK = re.compile(r"[　-鿿＀-￯]+")
 NOT_A_SIZE = re.compile(r"^(in stock|with box|no box|stock|default|as picture|as shown)$", re.I)
 
 
+NOT_SIZE_NAME = re.compile(r"pack|quantity|qty|pcs|pieces|\bset\b|count", re.I)
+
+
 def is_size_attr(name, values=()):
+    if NOT_SIZE_NAME.search(name or ""):
+        return False
     if SIZE_NAME.search(name or ""):
         return True
     return bool(values) and all(re.fullmatch(r"(xxx?s|xs|s|m|l|xl|xxl|xxxl|\d?xl)", v.strip(), re.I) for v in values)
@@ -119,6 +124,8 @@ For each option decide what it really is and give it a clear English name:
 - labels: one label per value, max 32 characters, Title Case. Colours: the colour you SEE in the
   photo ("Pink", "Black / Red", "Lavender"); add a short design hint only when two values share a
   colour ("Pink - Star Print"). Designs: what is printed ("Rumi Print", "Spider-Man Logo").
+  Characters: use the character's name when you recognise it from the photo or the product
+  ("Rumi Plush", "Derpy Tiger", "Miles Morales Suit"), not a description of the hair or clothes.
   Packs: "1 Piece", "Pack of 4", "Set of 12". Phone models: "iPhone 15 Pro Max", "AirPods Pro 2".
   When the customer can't choose the design (random, assorted), say so: "Pack of 4 (Random Designs)".
   Labels must be different from each other within one option. Never use the supplier's codes.
@@ -225,15 +232,23 @@ def apply_plan(skus, plan):
                                            for p in s["props"]))
 
 
+def _ordered(name, values):
+    if is_size_attr(name):
+        return sorted(values, key=size_sort_key)
+    if re.search(r"pack|quantity|pieces|set", name, re.I) and all(re.search(r"\d", v) for v in values):
+        return sorted(values, key=lambda v: float(re.search(r"\d+(?:\.\d+)?", v).group()))
+    return values
+
+
 def option_values(skus):
-    """{attribute name: [values in order]} — sizes sorted smallest first."""
+    """{attribute name: [values in order]}: sizes smallest first, pack sizes smallest first."""
     out = {}
     for s in skus:
         for p in s["props"]:
             vals = out.setdefault(p["name"], [])
             if p["value"] not in vals:
                 vals.append(p["value"])
-    return {n: (sorted(v, key=size_sort_key) if is_size_attr(n) else v) for n, v in out.items()}
+    return {n: _ordered(n, v) for n, v in out.items()}
 
 
 def summary(skus):
@@ -336,6 +351,14 @@ def kids_chart(sizes):
 NUM = re.compile(r"\d+(?:\.\d+)?")
 
 
+def _weight(cell):
+    nums = NUM.findall(cell or "")
+    if not nums:
+        return html.escape(cell or "")
+    lb = "-".join(f"{float(n) * 2.2046:.0f}" for n in nums[:2])
+    return f"{html.escape('-'.join(nums[:2]))} kg / {lb} lb"
+
+
 def _both_units(cell, unit):
     """'64' (cm) -> '64 cm / 25.2 in'; ranges kept: '115-125' -> '115-125 cm / 45.3-49.2 in'."""
     nums = NUM.findall(cell or "")
@@ -357,10 +380,21 @@ def chart_html(chart):
         return ""
     cols = chart["columns"]
     head = "".join(f"<th>{html.escape(c)}</th>" for c in cols)
+    ours = {}                                   # the chart's size -> our size name, when we know it
+    for mine, theirs in (chart.get("match") or {}).items():
+        ours.setdefault(str(theirs).strip().lower(), mine)
     body = ""
     for r in chart["rows"]:
-        cells = [html.escape(r[0])] + [_both_units(c, chart["unit"]) if NUM.search(c or "") and not re.search(r"[A-Za-z]", c or "")
-                                       else html.escape(c or "") for c in r[1:]]
+        first = ours.get(r[0].strip().lower(), r[0])
+        cells = [html.escape(first)]
+        for name, c in zip(cols[1:], r[1:]):
+            plain = NUM.search(c or "") and not re.search(r"[A-Za-z]", c or "")
+            if plain and re.search(r"weight|kg", name, re.I):
+                cells.append(_weight(c))
+            elif plain and not re.search(r"\bage\b", name, re.I):
+                cells.append(_both_units(c, chart["unit"]))
+            else:
+                cells.append(html.escape(c or ""))
         body += "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"
     note = ("Measurements are of the garment laid flat; allow 1-3 cm (about 1 in) difference."
             if chart["measured"] == "garment" else

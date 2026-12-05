@@ -118,6 +118,8 @@ GENDER = {"male": "MALE", "female": "FEMALE", "unisex": "UNISEX"}
 
 def option_kind(name):
     n = (name or "").lower()
+    if re.search(r"pack|quantity|pcs|pieces|\bset\b|phone|model", n):
+        return None
     if re.search(r"colou?r", n):
         return "color"
     if re.search(r"\bsize\b|shoe size|ring size", n):

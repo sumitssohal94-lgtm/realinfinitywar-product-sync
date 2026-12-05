@@ -159,7 +159,7 @@ def plan_product(ae, cfg, api_key, woo, product, paths):
             vals = order.setdefault(a["name"], [])
             if a["option"] not in vals:
                 vals.append(a["option"])
-    order = {n: (sorted(v, key=variants.size_sort_key) if variants.is_size_attr(n) else v) for n, v in order.items()}
+    order = {n: variants._ordered(n, v) for n, v in order.items()}
 
     cat_paths = [paths.get(c["id"], html.unescape(c.get("name", ""))) for c in product.get("categories") or []]
     named = [{"props": [{"name": a["name"], "value": a["option"]} for a in c["attributes"]]} for c in live]
