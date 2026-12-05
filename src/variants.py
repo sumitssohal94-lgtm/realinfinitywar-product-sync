@@ -124,8 +124,9 @@ For each option decide what it really is and give it a clear English name:
 - labels: one label per value, max 32 characters, Title Case. Colours: the colour you SEE in the
   photo ("Pink", "Black / Red", "Lavender"); add a short design hint only when two values share a
   colour ("Pink - Star Print"). Designs: what is printed ("Rumi Print", "Spider-Man Logo").
-  Characters: use the character's name when you recognise it from the photo or the product
-  ("Rumi Plush", "Derpy Tiger", "Miles Morales Suit"), not a description of the hair or clothes.
+  Characters: use the character's name only when you are sure the photo shows that character
+  ("Rumi Plush", "Miles Morales Suit"); the tags list who MAY appear, not who each photo shows.
+  When unsure, describe what the photo shows in a few words ("Blue Tiger Plush", "Girl with Pink Hair").
   Packs: "1 Piece", "Pack of 4", "Set of 12". Phone models: "iPhone 15 Pro Max", "AirPods Pro 2".
   When the customer can't choose the design (random, assorted), say so: "Pack of 4 (Random Designs)".
   Labels must be different from each other within one option. Never use the supplier's codes.
@@ -183,7 +184,8 @@ def name_options(api_key, cfg, title, skus, most_photos=16, hints=()):
             content.append({"type": "text", "text": f"{n}: {v}"})
             content.append({"type": "image", "source": {"type": "base64", "media_type": ph["media"], "data": ph["data"]}})
     try:
-        raw = ai._ask_json(api_key, cfg["ai"]["vision_model"], content, max_tokens=3000, think=False)
+        # the stronger model: telling characters apart from small photos needs it
+        raw = ai._ask_json(api_key, cfg["ai"]["copy_model"], content, max_tokens=3000, think=False)
     except Exception as e:
         print(f"  option naming failed: {e}")
         raw = {}
