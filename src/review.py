@@ -48,7 +48,8 @@ For each product (its main photo follows its text) decide:
 - other_brand: true only if the photo or title shows another company's brand (a Funko, Hasbro, LEGO,
   Bandai or Hot Toys box, logo or name); a character on its own is not a brand
 - fixes: ONLY what must change, else {{}}:
-    "title": the corrected title (max 70 characters, character + plain product type first, no supplier wording)
+    "title": the corrected title (character + plain product type first, then what tells it apart: colour,
+             design, size, pieces; 40-70 characters; no supplier wording). Leave a good title alone.
     "category": the right category line(s) from the list, separated by " | "
     "add_tags": [existing store tags that are missing], "remove_tags": [tags that break a rule]
 
@@ -81,7 +82,8 @@ def hard_checks(cfg, row, data, medians, catalog):
     if status.startswith("NEEDS CATEGORY"):
         reasons.append("needs a new category")
     if status.startswith("NEW (NEW TAGS"):
-        pending = [t.strip() for t in row["Status"].split(":", 1)[1].split(")")[0].split(",") if t.strip()]
+        rename = {tag_key(k): v for k, v in ((cfg.get("tags") or {}).get("rename") or {}).items()}
+        pending = [rename.get(tag_key(t), t.strip()) for t in row["Status"].split(":", 1)[1].split(")")[0].split(",") if t.strip()]
         ok = {tag_key(t) for t in catalog.tags} | {tag_key(t) for t in (cfg.get("tags") or {}).get("approved_new") or []}
         if any(tag_key(t) not in ok for t in pending):
             reasons.append("new tags to approve")
@@ -177,11 +179,11 @@ def _norm_title(t):
 
 
 def duplicates(all_rows, todo):
-    """{row: the row it duplicates}: same main photo or same title as another waiting or uploaded row.
+    """{row: the row it duplicates}: the same main photo as another waiting or uploaded row.
     Of two waiting rows the one with fewer orders (then the lower rating) is the duplicate."""
     def score(r):
         return (to_float(r.get("Orders")) or 0, to_float(r.get("Rating")) or 0)
-    seen_photo, seen_title, out = {}, {}, {}
+    seen_photo, out = {}, {}
     waiting_rows = {n for n, _, _ in todo}
     ordered = sorted(((n, r) for n, r in all_rows if r.get("Data")),
                      key=lambda nr: (nr[0] in waiting_rows, tuple(-x for x in score(nr[1]))))
@@ -190,16 +192,12 @@ def duplicates(all_rows, todo):
             photo = (json.loads(r["Data"]).get("gallery") or [""])[0]
         except ValueError:
             photo = ""
-        title = _norm_title(r.get("Title"))
-        first = seen_photo.get(photo) if photo else None
-        first = first or (seen_title.get(title) if title else None)
+        first = seen_photo.get(photo) if photo else None     # titles can match without being the same item
         if first and n in waiting_rows and r["Status"].strip().upper() != "UPLOADED (LIVE)":
             out[n] = first
             continue
         if photo:
             seen_photo.setdefault(photo, n)
-        if title:
-            seen_title.setdefault(title, n)
     return out
 
 
@@ -297,10 +295,13 @@ def review(cfg, sheet, woo, api_key, again=False):
     sheet.set_many(updates)
     mix = mix_note(todo)
     new_tags, new_cats = Counter(), Counter()
+    rename = {tag_key(k): v for k, v in ((cfg.get("tags") or {}).get("rename") or {}).items()}
+    approved = {tag_key(t) for t in catalog.tags} | {tag_key(t) for t in (cfg.get("tags") or {}).get("approved_new") or []}
     for n, row, data in todo:
         status = row["Status"]
         if status.upper().startswith("NEW (NEW TAGS"):
-            new_tags.update(t.strip() for t in status.split(":", 1)[1].split(")")[0].split(","))
+            names = [rename.get(tag_key(t), t.strip()) for t in status.split(":", 1)[1].split(")")[0].split(",")]
+            new_tags.update(t for t in names if t and tag_key(t) not in approved)
         if status.upper().startswith("NEEDS CATEGORY"):
             new_cats[status.split(":", 1)[1].split("(")[0].strip()] += 1
     brief = (f"Reviewed {len(todo)} products: {calls['Approve']} approved, {calls['Reject']} rejected, "
