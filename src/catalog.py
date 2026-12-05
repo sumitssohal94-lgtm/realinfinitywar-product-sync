@@ -177,3 +177,19 @@ class Catalog:
         never = {tag_key(n) for n in (cfg.get("tags") or {}).get("never") or []}
         self.tags = [n for n, _ in named if n]
         self.tags_in_use = [n for n, count in named if count > 0 and _SANE.match(n) and tag_key(n) not in never]
+
+
+def show_tags_only(cfg, names, theme_name):
+    """For a show or film whose characters aren't famous on their own (Stranger Things, Minions,
+    KPop Demon Hunters), the show's tag replaces its character and group tags."""
+    themes = {t["name"].lower(): t for t in (cfg.get("themes") or {}).values()}
+    t = themes.get((theme_name or "").lower())
+    if not t or t.get("character_tags", True):
+        return names
+    words = list(t.get("keywords") or []) + list(t.get("also_allowed") or []) + list(t.get("drop_tags") or [])
+    for c in t.get("characters") or []:
+        words += [w.strip() for w in re.split(r"[/(),]", str(c)) if w.strip()]
+    renamed = [v for k, v in ((cfg.get("tags") or {}).get("rename") or {}).items()]
+    keys = {tag_key(w) for w in words + renamed} - {tag_key(t["tag"])}
+    out = [n for n in names if tag_key(n) not in keys]
+    return out if any(tag_key(n) == tag_key(t["tag"]) for n in out) else out + [t["tag"]]

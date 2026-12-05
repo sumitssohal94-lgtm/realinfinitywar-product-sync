@@ -2,7 +2,7 @@
 
 1. inspect_photos: a small, cheap vision model looks at every photo, drops
    watermarked ones, scores how well the product fits the store, and picks its
-   categories and tags (universe, team, characters).
+   categories and tags (universe, team, famous characters).
 2. write_seo: a stronger model writes the SEO copy, only for products that
    passed step 1.
 """
@@ -60,8 +60,9 @@ Reply with JSON only, no other text:
  "theme_reason": "one short sentence when on_theme is false, else \"\"",
  "theme_evidence": "when on_theme is true: exactly what on the product shows the theme (for example 'Doctor Doom mask printed on the front'); else \"\"",
  "universes": ["each franchise it belongs to: MARVEL, DC, or another one by name (for example Star Wars). Both, when it mixes characters from both. [] if none"],
- "teams": ["up to 2 teams or groups its characters are best known for, for example Avengers, Justice League, X-MEN, Guardians Of The Galaxy, Suicide Squad. [] if none"],
+ "teams": ["up to 2 franchise teams its characters are best known for, that have comics, films or series of their own, for example Avengers, Justice League, X-MEN, Guardians Of The Galaxy, Suicide Squad. Not a band or group that only exists inside one film or show. [] if none"],
  "characters": ["each character shown or named, by the name fans use, for example Spiderman, Iron Man, Harley Quinn. A character's emblem or costume counts. Only characters you are sure of. [] if none"],
+ "famous_characters": ["the characters from your list above that are famous in their own right: they have their own comics, films, TV series or games, or shoppers search for them by name alone (Spiderman, Batman, Thor, Hulk, Cyclops, Ant-Man, Winter Soldier, Venom, Harley Quinn). NOT characters who only exist inside one show, film or game (Eleven from Stranger Things, a single Minion like Stuart, Rumi from KPop Demon Hunters): those get the show or film tag instead. [] if none"],
  "extra_tags": ["up to 3 more tags shoppers browse by, only when they clearly apply: the film or series it comes from, a standout feature (Glow in the Dark, LED Mask), a theme or occasion (Villain, Cosplay, Halloween). Never the product type, colour, size or material"],
  "product_type": "plain 2-5 word name of what this is, for example 'pullover hoodie'",
  "visible_facts": ["up to 6 short facts you can see: colours, the print or design, shape, closures, what is included"],
@@ -238,9 +239,13 @@ def normalize_vision(raw, sent, catalog, cfg):
     rules = cfg.get("tags") or {}
     picked = _strings(raw.get("categories"), 6) or _strings(raw.get("category"), 1)
     teams, characters = _strings(raw.get("teams"), 2), _strings(raw.get("characters"), 5)
+    # Only famous characters get a tag of their own; the others are covered by their show's tag.
+    famous = _strings(raw.get("famous_characters"), 5) if "famous_characters" in raw else characters
+    famous = [c for c in famous if tag_key(c) in {tag_key(x) for x in characters}] or \
+             ([] if "famous_characters" in raw else characters)
     # The universe and team tags the store itself puts on products with these characters.
-    learned = [t for name in characters + teams for t in catalog.companions.get(tag_key(name), [])]
-    tags = (_strings(raw.get("universes") or raw.get("universe"), 2) + teams + learned + characters
+    learned = [t for name in famous + teams for t in catalog.companions.get(tag_key(name), [])]
+    tags = (_strings(raw.get("universes") or raw.get("universe"), 2) + teams + learned + famous
             + _strings(raw.get("extra_tags"), 3) + list(rules.get("always") or []))
     verdicts, shows = {}, {}
     for item in raw.get("images", []):

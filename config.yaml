@@ -129,12 +129,14 @@ duplicates:
 
 tags:
   # Each product is tagged with its universe (MARVEL, DC), its team
-  # (Avengers, Justice League...), its characters, and anything else
-  # shoppers browse by (film or series, Glow in the Dark, Halloween...).
+  # (Avengers, Justice League...), its FAMOUS characters (ones with comics, films or
+  # series of their own) and anything else shoppers browse by (film or series,
+  # Glow in the Dark, Halloween...). Characters who only exist inside one show or
+  # film get that show's tag instead (owner, Dec 5).
   # Tags your store already has are reused in the store's own spelling.
   max: 10
   always: []                 # tags added to every product
-  approved_new: [Invisible Woman, Sam Wilson, Spider-Verse, Saja Boys, Jinu, Derpy, Sussie, Bobby, Spider-Man 2099, Spider-Man Noir, Carnage, Doctor Octopus, Electro, Rhino, Sinister Six, "Venom: Let There Be Carnage", "Spider-Man: Brand New Day", "Marvel's Spider-Man", No Way Home, Amazing Spider-Man, Minions, Despicable Me, Stuart, Bob, Kevin, Otto, Evil Minion, "Minions: The Rise of Gru", Stranger Things, Eleven, Demogorgon, Dustin Henderson, Mike Wheeler, Lucas Sinclair, Will Byers, Jim Hopper, Hellfire Club]   # new tags you have agreed to
+  approved_new: [Invisible Woman, Sam Wilson, Spider-Verse, Spider-Man 2099, Spider-Man Noir, Carnage, Doctor Octopus, Electro, Rhino, Sinister Six, "Venom: Let There Be Carnage", "Spider-Man: Brand New Day", "Marvel's Spider-Man", No Way Home, Amazing Spider-Man, Minions, Stranger Things]   # new tags you have agreed to
   # Never used as tags. Product type is the category's job, so a tag for
   # it would only create a second page competing with the category page.
   # Tags that only belong on some kinds of product: the tag stays only when the product's
@@ -183,6 +185,8 @@ themes:
     search: doctor doom
     also_search: [avengers doomsday]
   kpop:
+    drop_tags: [Huntrix, HUNTR/X, Saja Boys, Rumi, Mira, Zoey, Jinu, Derpy, Sussie, Bobby, Gwi-ma]
+    character_tags: false     # only the show's own tag: its characters aren't famous on their own (Dec 5)
     name: KPop Demon Hunters
     tag: KPop Demon Hunters
     # Only products about the KPop Demon Hunters film: its characters (HUNTR/X: Rumi, Mira, Zoey;
@@ -209,6 +213,8 @@ themes:
                electro, rhino, scorpion, sinister six]
     also_allowed: [goblin, octopus, mary jane, aunt may, gwen stacy, spider-punk, spider-ham, spider]
   minions:
+    drop_tags: [Evil Minion, Purple Minion, Despicable Me, "Minions: The Rise of Gru", Gru, Stuart, Bob, Kevin, Otto, Dave]
+    character_tags: false     # only the show's own tag: its characters aren't famous on their own (Dec 5)
     name: Minions
     tag: Minions
     search: minions
@@ -220,6 +226,8 @@ themes:
     keywords: [minion, despicable me, gru]
     also_allowed: [bob, kevin, stuart, dave, otto, agnes, edith, margo, nefario, vector, banana]
   strangerthings:
+    drop_tags: [Hellfire Club, Demogorgon, Vecna, Mind Flayer, Eleven, Upside Down, Hawkins]
+    character_tags: false     # only the show's own tag: its characters aren't famous on their own (Dec 5)
     name: Stranger Things
     tag: Stranger Things
     search: stranger things

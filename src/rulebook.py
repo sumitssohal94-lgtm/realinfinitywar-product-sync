@@ -25,13 +25,16 @@ START = [
                    "creates one.", "Owner, Dec 3", "2026-12-03"),
     ("Categories", "Items for anyone go in both the Men and the Women category; add Kids only if made for children.",
      "Store rule", "2026-12-01"),
-    ("Tags", "Tag the universe (MARVEL, DC), the team, every character and the film or event. Character and event tags "
-             "are needed for filters and Google feeds.", "Owner, Dec 3", "2026-12-03"),
+    ("Tags", "Tag the universe (MARVEL, DC), the team, famous characters and the film or event. A character is famous "
+             "when it has comics, films or series of its own (Spider-Man, Batman, Thor, Hulk, Cyclops, Ant-Man, Winter "
+             "Soldier). Characters who only exist inside one show or film (Stranger Things, Minions, KPop Demon Hunters) "
+             "get only the show's tag: no character or group tags. When unsure, the new tag goes to the owner.", "Owner, Dec 3", "2026-12-03"),
     ("Tags", "The Doctor Doom tag only goes on products that show Doctor Doom. Other figures from the Avengers: Doomsday "
              "line get Avengers Doomsday, not Doctor Doom.", "Owner, Dec 3", "2026-12-03"),
     ("Tags", "The Avengers tag is fine on any Marvel hero product (they're under the Marvel umbrella).", "Owner, Dec 5", "2026-12-05"),
     ("Tags", "The Cosplay tag only goes on costumes, masks, wigs, props and lenses.", "Owner, Dec 5", "2026-12-05"),
-    ("Tags", "The KPop Demon Hunters girl group tag is spelled Huntrix.", "Owner, Dec 5", "2026-12-05"),
+    ("Tags", "KPop Demon Hunters products get only the KPop Demon Hunters tag (no Huntrix, Saja Boys or character tags).",
+     "Owner, Dec 5", "2026-12-05"),
     ("Tags", "Never tag a product type, colour or material, and never Birthday (no T-Shirt, Mask, Limited Edition...). "
              "Halloween is fine on costumes and masks. The full blocked list is in the settings.", "Owner, Dec 4", "2026-12-04"),
     ("Tags", "A new tag needs the owner's OK before upload.", "Owner, Dec 3", "2026-12-03"),
@@ -53,8 +56,7 @@ START = [
      "Claude, Dec 5", "2026-12-05"),
     ("Tags", "Birthday is fine in the title of party products; the no-Birthday rule is about tags only.",
      "Claude, Dec 5", "2026-12-05"),
-    ("Tags", "One spelling per character, full name where a first name could mean anyone (Dustin Henderson, "
-             "Mike Wheeler, Will Byers, Jim Hopper).", "Claude, Dec 5", "2026-12-05"),
+    ("Tags", "One spelling per character tag, in the store's existing spelling.", "Claude, Dec 5", "2026-12-05"),
     ("Quality", "Rating 4.0 stars or more (no reviews yet is fine), any number of orders, delivery within 25 days, "
                 "in stock.", "Owner, Dec 5 (was 4.3 stars and 100+ orders)", "2026-12-05"),
     ("Quality", "Out-of-stock products are removed from the sheet.", "Owner, Dec 4", "2026-12-04"),
@@ -79,6 +81,12 @@ START = [
 
 # Rules the owner has since changed: the old wording in the Rules tab is replaced by the new.
 REPLACED = {
+    "Tag the universe (MARVEL, DC), the team, every character and the film or event. Character and event tags are needed for filters and Google feeds.":
+        "Tag the universe (MARVEL, DC), the team, famous characters and the film or event. A character is famous when it has comics, films or series of its own (Spider-Man, Batman, Thor, Hulk, Cyclops, Ant-Man, Winter Soldier). Characters who only exist inside one show or film (Stranger Things, Minions, KPop Demon Hunters) get only the show's tag: no character or group tags. When unsure, the new tag goes to the owner.",
+    "The KPop Demon Hunters girl group tag is spelled Huntrix.":
+        "KPop Demon Hunters products get only the KPop Demon Hunters tag (no Huntrix, Saja Boys or character tags).",
+    "One spelling per character, full name where a first name could mean anyone (Dustin Henderson, Mike Wheeler, Will Byers, Jim Hopper).":
+        "One spelling per character tag, in the store's existing spelling.",
     "Minimum 4.3 stars, 100+ orders, delivery within 25 days, in stock.":
         "Rating 4.0 stars or more (no reviews yet is fine), any number of orders, delivery within 25 days, in stock.",
 }

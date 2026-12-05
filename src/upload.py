@@ -7,7 +7,7 @@ import requests
 from . import ai, variants
 from .aliexpress import AliExpress, parse_product, select_skus
 from .auth import ensure_token
-from .catalog import (Catalog, canonical_tags, match_categories, restrict_tags, split_categories,
+from .catalog import (Catalog, canonical_tags, match_categories, restrict_tags, show_tags_only, split_categories,
                       split_tags, tag_key)
 from .dedupe import history_line, row_code, PER_FIND, Memory, note_review
 from .ids import google_fields, google_meta, product_code, variant_code
@@ -76,7 +76,7 @@ def row_tags(cfg, data, row, catalog, paths=(), title=""):
     if not names and data.get("v", 1) < 2:
         known = {tag_key(t) for t in catalog.tags}       # old rows carried free-form search tags:
         names = [t for t in data.get("seo", {}).get("tags", []) if tag_key(t) in known]   # keep only real store tags
-    names = restrict_tags(cfg, names, list(paths), title)
+    names = show_tags_only(cfg, restrict_tags(cfg, names, list(paths), title), data.get("theme"))
     return canonical_tags(names, catalog.tags, rules.get("max", 10), rules.get("never") or [])
 
 
