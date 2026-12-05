@@ -13,6 +13,10 @@ on:
         description: "Test only: print results, don't write to the sheet"
         type: boolean
         default: false
+      review_all:
+        description: "Review every waiting row again (not only new ones)"
+        type: boolean
+        default: false
       refresh:
         description: "No new search: re-check the products still waiting in the sheet with the current rules"
         type: boolean
@@ -62,6 +66,7 @@ jobs:
       RUN_COUNT: ${{ inputs.count }}
       DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
       REFRESH: ${{ inputs.refresh && '1' || '' }}
+      REVIEW_ALL: ${{ inputs.review_all && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -70,6 +75,9 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python -m src.scout
+      - name: Claude's review of the new suggestions
+        if: ${{ !inputs.dry_run }}
+        run: python -m src.review
       - uses: actions/upload-artifact@v4
         if: always()
         with:

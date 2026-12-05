@@ -1,6 +1,7 @@
 """Find AliExpress products worth adding and list them in the Review sheet."""
 import json
 import math
+import re
 import time
 from collections import Counter
 from datetime import datetime, timezone
@@ -67,6 +68,45 @@ def other_characters(theme, characters):
 
 
 MIN_SIDE = 500          # Google's minimum photo size from January 31, 2027
+
+# What shoppers type for each of the store's categories, for theme searches ("spiderman t-shirt").
+CATEGORY_WORDS = {
+    "tshirts": "t-shirt", "tshirts & tops": "t-shirt", "t-shirts": "t-shirt", "hoodies & sweatshirts": "hoodie",
+    "jackets, hoodies & sweatshirts": "hoodie", "jackets": "jacket", "caps, hats & beanies": "hat", "caps": "cap",
+    "beanies": "beanie", "cups & mugs": "mug", "posters & wall arts": "poster", "innerwear & swimwear": "underwear",
+    "cosplay & costumes": "costume", "bags & school supplies": "backpack", "jewellery": "necklace",
+    "necklaces & pendants": "necklace", "neckchains & pendants": "pendant", "bands & bracelets": "bracelet",
+    "slippers & sandals": "slippers", "pins & badges": "pin", "hair accessories": "hair clip",
+    "party decorations": "party decorations", "car ornaments": "car ornament", "shoe charms": "shoe charm",
+    "phone cases": "phone case", "plush toys": "plush", "action figures": "action figure", "keychain": "keychain",
+    "keychains": "keychain", "stickers": "stickers", "lamps": "lamp", "watches": "watch", "blankets": "blanket",
+    "wigs": "wig", "masks": "mask", "socks": "socks", "sunglasses": "sunglasses", "toys": "toy", "headgear": "helmet",
+    "sports & gym": "water bottle", "wallets": "wallet", "pajamas": "pajamas", "shorts": "shorts", "dresses": "dress",
+}
+NOT_A_PRODUCT = {"fresh arrivals", "accessories", "clothing", "topwear", "bottomwear", "footwear", "home", "collectibles",
+                 "kids", "men", "women", "boys", "girls", "uncategorized", "gadgets", "sale", "new arrivals", "gifts"}
+
+
+def category_words(catalog):
+    """One search word per kind of product the store sells, from its own categories."""
+    out = []
+    for path in catalog.paths:
+        leaf = path.split(" > ")[-1].strip().lower()
+        if leaf in NOT_A_PRODUCT:
+            continue
+        word = CATEGORY_WORDS.get(leaf)
+        if not word:
+            first = re.split(r"\s*[&,]\s*", leaf)[0]
+            word = first[:-1] if first.endswith("s") and not first.endswith("ss") and len(first) > 4 else first
+        if word and word not in out:
+            out.append(word)
+    return out
+
+
+def theme_queries(theme, catalog):
+    """'spiderman t-shirt', 'spiderman keychain'...: the theme with every kind of product the store sells."""
+    names = [theme.get("search") or theme["keywords"][0]] + list(theme.get("also_search") or [])
+    return [f"{n} {w}" for n in names for w in category_words(catalog)]
 
 
 def run_settings(cfg):
@@ -434,6 +474,13 @@ def run(cfg, sheet):
     catalog = Catalog(woo.categories(), woo.tags(), cfg, woo.tag_habits())
     print(f"Store: {len(products)} products, {len(catalog.paths)} categories to choose from, "
           f"{len(catalog.tags_in_use)} tags in use, {len(catalog.companions)} tags with a learned universe or team")
+    theme = current_theme(cfg)
+    if theme and not (env("RUN_QUERIES", required=False) or "").strip():
+        settings["queries"] = theme_queries(theme, catalog)      # the theme with every kind of product
+        if int(env("RUN_COUNT", required=False) or 0) == 0:
+            settings["rows"], settings["candidates"] = 150, 300
+        settings["pages"] = 1
+        print(f"Theme search: {len(settings['queries'])} searches, e.g. {', '.join(settings['queries'][:6])}")
     refreshing = bool(env("REFRESH", required=False))
     memory = Memory(env("WC_URL"), products, catalog)
     memory.load_history(sheet, recheck=waiting if refreshing else None)   # also clears rows ticked Reject

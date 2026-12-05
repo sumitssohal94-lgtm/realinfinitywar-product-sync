@@ -9,19 +9,21 @@ from google.oauth2.service_account import Credentials
 from .util import dump_debug, sheet_text
 
 HEADERS = [
-    "Approve", "Reject", "Status", "Image", "Title", "Design", "Variants", "Price", "Cost+Ship", "Margin", "Fit",
+    "Approve", "Reject", "Claude's call", "Why", "Status", "Image", "Title", "Design", "Variants", "Price", "Cost+Ship", "Margin", "Fit",
     "Orders", "Rating", "Store", "Clean photos", "Brand risk", "AI note",
     "SEO title", "Meta description", "Keyword",
     "AliExpress", "Product ID", "Category", "Tags", "Similar in store", "Store link", "Found", "Data",
 ]
 COL = {h: i + 1 for i, h in enumerate(HEADERS)}
-WIDTHS = {"Image": 110, "Title": 260, "Variants": 260, "AI note": 220, "SEO title": 260, "Meta description": 340, "Keyword": 160,
+WIDTHS = {"Image": 110, "Title": 260, "Variants": 260, "Claude's call": 95, "Why": 260, "AI note": 220, "SEO title": 260, "Meta description": 340, "Keyword": 160,
           "Category": 240, "Tags": 220, "Similar in store": 150}
 # Everything the finder has ever suggested, and what you rejected. Its memory.
 HISTORY = ["When (UTC)", "Event", "Product ID", "Title", "AliExpress", "Photo fingerprints", "Photos", "Code"]
 # Fingerprints of the photos of the products already in the store (hidden tab).
 INDEX = ["Product", "Name", "Link", "Photos", "Fingerprints"]
 # Products kept out of a themed list but worth keeping for later; tick Bring back to re-check them.
+# What the owner decided where it differed from Claude's call: the review learns from it.
+OVERRIDES = ["When (UTC)", "Product ID", "Title", "Claude's call", "Claude's reason", "Your decision", "Your note (why)"]
 ASIDE = ["Bring back", "Image", "Title", "Reason", "AliExpress", "Product ID", "Code", "Set aside (UTC)"]
 
 
@@ -88,6 +90,11 @@ class Sheet:
                 "inheritFromBefore": i > 0}})
             header.insert(i, name)
         if inserts:
+            # a new column inherits the look of the one before it; it must not inherit tick boxes
+            inserts += [{"setDataValidation": {"range": {"sheetId": ws.id, "startRowIndex": 1,
+                                                         "startColumnIndex": r["insertDimension"]["range"]["startIndex"],
+                                                         "endColumnIndex": r["insertDimension"]["range"]["endIndex"]}}}
+                        for r in list(inserts)]
             freeze = {"updateSheetProperties": {
                 "properties": {"sheetId": ws.id, "gridProperties": {"frozenColumnCount": COL["Title"]}},
                 "fields": "gridProperties.frozenColumnCount"}}
@@ -323,6 +330,38 @@ class Sheet:
             ws.add_rows(len(rows) + 1 - ws.row_count)
         ws.update(values=[INDEX] + rows, range_name="A1", value_input_option="RAW")
 
+    def set_many(self, updates):
+        """{row number: {column: value}} in as few writes as Google allows."""
+        cells = [{"range": f"{_letter(COL[name])}{n}", "values": [[value]]}
+                 for n, fields in updates.items() for name, value in fields.items()]
+        for i in range(0, len(cells), 400):
+            self.review.batch_update(cells[i:i + 400], value_input_option="USER_ENTERED")
+
+    def rules(self):
+        """The rulebook: the Rules tab, created with the starting rules the first time."""
+        from .rulebook import HEADERS as RULE_HEADERS, START
+        try:
+            ws = self.book.worksheet("Rules")
+        except gspread.WorksheetNotFound:
+            ws = self.book.add_worksheet(title="Rules", rows=300, cols=len(RULE_HEADERS))
+            ws.update(values=[RULE_HEADERS] + [list(r) for r in START], range_name="A1")
+            self.book.batch_update({"requests": [_width(ws.id, 0, 110), _width(ws.id, 1, 620), _width(ws.id, 2, 220)]})
+        values = ws.get_all_values()[1:]
+        return [(r[0], r[1]) for r in values if len(r) > 1 and r[1].strip()]
+
+    def overrides(self, last=40):
+        try:
+            ws = self.book.worksheet("Overrides")
+        except gspread.WorksheetNotFound:
+            return []
+        values = ws.get_all_values()[1:]
+        return [dict(zip(OVERRIDES, r + [""] * len(OVERRIDES))) for r in values[-last:]]
+
+    def add_overrides(self, rows):
+        if rows:
+            ws = self._tab("Overrides", OVERRIDES)
+            self._append(ws, [[r.get(h, "") for h in OVERRIDES] for r in rows])
+
     def set(self, row_number, fields):
         """fields: {"Status": "...", "Store link": "..."}"""
         cells = [{"range": f"{_letter(COL[name])}{row_number}", "values": [[value]]}
@@ -407,8 +446,21 @@ class DrySheet:
             for url in data["gallery"][:3]:
                 print(f"{'Photo alt text':17}: {data['alts'].get(url, '')}")
 
+    def set_many(self, updates):
+        for n, fields in updates.items():
+            self.set(n, fields)
+
+    def rules(self):
+        return self.real.rules() if self.real else []
+
+    def overrides(self, last=40):
+        return self.real.overrides(last) if self.real else []
+
+    def add_overrides(self, rows):
+        print(f"(test run: {len(rows)} overrides would be recorded)")
+
     def set(self, row_number, fields):
-        shown = {k: str(v).lstrip("'")[:110] for k, v in fields.items() if k in ("Status", "Title", "Price", "Tags", "Similar in store")}
+        shown = {k: str(v).lstrip("'")[:110] for k, v in fields.items() if k in ("Status", "Title", "Price", "Tags", "Similar in store", "Claude's call", "Why", "Category")}
         print(f"(test run: row {row_number} would become {shown})")
 
     def log(self, job, message):

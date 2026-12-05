@@ -646,7 +646,7 @@ def test_take_rejected_removes_only_clear_rejections():
     s.review, s.book = tab, _FakeBook()
     assert [r["Product ID"] for r in s.take_rejected()] == ["1", "5"]
     assert [d["deleteDimension"]["range"]["startIndex"] for d in s.book.requests] == [5, 1]      # rows 6 and 2, bottom first
-    assert "both ticked" in tab.updates[0][0]["values"][0][0] and tab.updates[0][0]["range"] == "C3"
+    assert "both ticked" in tab.updates[0][0]["values"][0][0] and tab.updates[0][0]["range"] == "E3"
 
 
 def test_similar_products_in_the_store_are_found_by_character_and_category(monkeypatch):

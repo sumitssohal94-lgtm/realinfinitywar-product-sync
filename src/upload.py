@@ -284,6 +284,8 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
 def main():
     cfg = load_config()
     sheet = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
+    from .review import settle
+    settle(sheet)                       # your decisions vs Claude's calls; Claude's rejects you left alone are confirmed
     note_review(sheet)                  # rows ticked Reject leave Review and are remembered
     todo = [(n, r) for n, r in sheet.rows()
             if r["Approve"].upper() == "TRUE" and r["Reject"].upper() != "TRUE"
@@ -299,7 +301,7 @@ def main():
     memory = Memory(env("WC_URL"), woo.all_products(), catalog)
     memory.load_store(sheet)
     done = failed = 0
-    gone = []
+    gone, uploaded = [], []
     for n, row in todo:
         sheet.set(n, {"Status": "UPLOADING"})
         try:
@@ -309,6 +311,9 @@ def main():
                 print(f"Row {n}: out of stock on AliExpress, removed from the sheet")
                 continue
             done += result["Status"].startswith("UPLOADED")
+            m = re.search(r"post=(\d+)", str(result.get("Store link", "")))
+            if m and result["Status"].startswith("UPLOADED"):
+                uploaded.append(int(m.group(1)))
         except Exception as e:
             failed += 1
             result = {"Status": f"ERROR: {str(e)[:250]}. Set Status to RETRY to try again."}
@@ -320,6 +325,12 @@ def main():
     plugin = woo.seo_plugin()
     seo_note = f"SEO fields written for {plugin}" if plugin in SEO_KEYS else "no SEO plugin found, so only titles, descriptions and alt text were set"
     sheet.log("upload", f"{len(todo)} approved rows: {done} uploaded, {failed} errors ({seo_note})")
+    if uploaded:                        # a look at the new products as shoppers see them
+        from .postcheck import check
+        lines, bad = check(woo, uploaded)
+        summary = f"Checked {len(uploaded)} new products: " + ("all fine" if not bad else f"{bad} need a look: " + " | ".join(lines))
+        print("[check] " + summary)
+        sheet.log("check", summary[:45000])
 
 
 if __name__ == "__main__":

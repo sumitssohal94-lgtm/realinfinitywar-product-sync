@@ -170,6 +170,8 @@ themes:
     # the supplier title or the AI's stated evidence. Stops the AI waving through unrelated items.
     keywords: [doom, latveria, doomsday]
     character_tag: Doctor Doom
+    search: doctor doom
+    also_search: [avengers doomsday]
   kpop:
     name: KPop Demon Hunters
     tag: KPop Demon Hunters
@@ -178,10 +180,13 @@ themes:
     characters: [KPop Demon Hunters film name or logo, HUNTR/X (Huntrix), Rumi, Mira, Zoey, Saja Boys, Jinu,
                  Abby, Baby Saja, Mystery Saja, Romance Saja, Derpy the tiger, Sussie the bird, Gwi-Ma, Celine, Bobby]
     strict: true
+    search: kpop demon hunters
     keywords: [demon hunter, huntrix, huntr/x, huntr x, saja, rumi, mira, zoey, jinu, derpy, sussie, gwi-ma, kpop demon, k-pop demon]
   spiderman:
     name: Spider-Man
     tag: Spider-Man
+    search: spiderman
+    also_search: [venom, miles morales]
     # Spider-Man, his Spider-Verse versions and his villains. A product that also shows a superhero
     # from outside Spider-Man's world (Avengers group prints, crossovers with Iron Man, Batman...) is off theme.
     characters: [Spider-Man / Peter Parker, Miles Morales, Spider-Gwen / Ghost-Spider, other Spider-Verse Spider-Men,
@@ -196,6 +201,7 @@ themes:
   minions:
     name: Minions
     tag: Minions
+    search: minions
     # Minions and the Despicable Me films. A product showing characters from another franchise is off theme.
     characters: [Minions (Bob, Kevin, Stuart, Dave, Otto and the others), Evil / Purple Minions, Gru, Agnes, Edith, Margo,
                  Dr. Nefario, Vector, "Despicable Me or Minions film name or logo"]
