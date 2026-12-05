@@ -22,7 +22,9 @@ class Woo:
         self._products = None
 
     def _req(self, method, path, params=None, json_body=None, timeout=60, retry=True):
-        for attempt in range(3):
+        blocked_waits = [30, 60, 120, 240]     # the store's firewall (Wordfence) limits a busy visitor for a few minutes
+        attempt = 0
+        while attempt < 3:
             p = dict(params or {})
             kwargs = {}
             if self.query_auth:
@@ -36,12 +38,19 @@ class Woo:
                 if not retry or attempt == 2:
                     raise
                 time.sleep(3)
+                attempt += 1
                 continue
             if r.status_code == 401 and not self.query_auth:
                 self.query_auth = True
                 continue
+            if r.status_code == 503 and retry and blocked_waits and "access to this site has been limited" in r.text:
+                wait = blocked_waits.pop(0)
+                print(f"[woo] the store's firewall is limiting this server; waiting {wait}s")
+                time.sleep(wait)
+                continue
             if r.status_code >= 500 and retry and attempt < 2:
                 time.sleep(3 * (attempt + 1))
+                attempt += 1
                 continue
             if r.status_code >= 400:
                 try:

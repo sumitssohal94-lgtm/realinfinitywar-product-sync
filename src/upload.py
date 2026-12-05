@@ -186,6 +186,17 @@ def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(),
     return payload, variations, images
 
 
+def sibling_design(woo, product_id, data):
+    """Is this store product another design of the same AliExpress listing? Designs of one listing
+    share the listing's photos, so the photo check alone would call them duplicates."""
+    try:
+        meta = {m.get("key"): str(m.get("value") or "") for m in woo._req("GET", f"products/{product_id}").get("meta_data") or []}
+    except Exception:
+        return False
+    return (meta.get("_ae_product_id") == str(data["product_id"])
+            and meta.get("_ae_design", "") != (data.get("design") or {}).get("name", ""))
+
+
 def upload_row(cfg, ae, woo, catalog, row, memory=None):
     data = json.loads(row["Data"])
     # Nothing goes up into a category or with tags you haven't agreed to.
@@ -236,6 +247,13 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
         memory.ignore_ids |= {str(i) for i in data["replaces"]}
     loaded = ai.load_photos((data["gallery"] + data["variant_images"])[:PER_FIND]) if memory else []
     twin = memory.in_store(loaded) if memory else None
+    passed = set()
+    while twin and data.get("design") and sibling_design(woo, twin["id"], data):
+        passed.add(str(twin["id"]))          # another design of the same listing shares its photos: not a twin
+        memory.ignore_ids.add(str(twin["id"]))
+        twin = memory.in_store(loaded)
+    if memory:
+        memory.ignore_ids -= passed
     if twin:
         return {"Status": f"ALREADY IN STORE: same picture as {twin['name'][:90]!r}. Nothing was uploaded.",
                 "Similar in store": f'=HYPERLINK("{twin["link"]}","Already in your store")'}
