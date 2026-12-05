@@ -16,6 +16,7 @@ import json
 from . import ai, photos, variants
 from .aliexpress import parse_product
 from .dedupe import SAME_PICTURE
+from .upload import image_ok, seo_image_url
 from .util import env, load_config
 
 
@@ -214,8 +215,11 @@ def apply(woo, r):
     new = [u for u, m in ids.items() if m is None]
     if new:
         slug = p.get("slug") or "product"
+        def src(u, i):                      # a readable file name, as new uploads get
+            named = seo_image_url(u, f"{slug}-option", i)
+            return named if named != u and image_ok(named) else u
         images = [{"id": img["id"]} for img in gallery] + [
-            {"src": u, "name": f"{slug}-option-{i}", "alt": html.unescape(p["name"])[:120]} for i, u in enumerate(new, 1)]
+            {"src": src(u, i), "name": f"{slug}-option-{i}", "alt": html.unescape(p["name"])[:120]} for i, u in enumerate(new, 1)]
         updated = woo._req("PUT", f"products/{p['id']}", json_body={"images": images}, timeout=300, retry=False)
         by_name = {img.get("name"): img["id"] for img in updated.get("images") or []}
         for i, u in enumerate(new, 1):
