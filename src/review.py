@@ -218,7 +218,8 @@ def review(cfg, sheet, woo, api_key, again=False):
             a = answers.get(n) or {"call": "your_call", "reason": "I couldn't review this one; please check it"}
             call = CALLS.get(str(a.get("call", "")).lower(), "Your call")
             row_theme = themes.get((data.get("theme") or "").lower()) or theme
-            cells, notes = apply_fixes(cfg, row, data, a.get("fixes") or {}, catalog, row_theme)
+            fixes = {} if call == "Reject" else (a.get("fixes") or {})     # no point polishing a reject
+            cells, notes = apply_fixes(cfg, row, data, fixes, catalog, row_theme)
             why = str(a.get("reason") or "").strip()
             hard = hard_checks(cfg, {**row, **cells}, data, medians, catalog)
             if a.get("other_brand") is True:
