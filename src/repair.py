@@ -105,14 +105,22 @@ def plan_product(ae, cfg, api_key, woo, product, paths):
     vars_ = all_variations(woo, product["id"])
     ap = parse_product(ae.product_get(pid, store["ship_to_country"], store["currency"], store["language"]))
     by_sku = {s["sku_id"]: s for s in ap["skus"]}
-    rows = []
-    for v in vars_:
-        s = by_sku.get(str(meta(v, "_ae_sku_id") or ""))
-        names = {a["name"] for a in v.get("attributes") or []}
-        rows.append((v, {**s, "props": [p for p in s["props"] if p["name"] in names]} if s else None))
+    drop = {a.lower() for a in cfg["variants"]["drop_attributes"]}
+    rows = [(v, by_sku.get(str(meta(v, "_ae_sku_id") or ""))) for v in vars_]
     matched = [s for _, s in rows if s]
     if not matched:
         return {"product": product, "skip": "its AliExpress options no longer match"}
+    # The options this product offers: the supplier's, without hidden ones (Ships From) and without
+    # one that has the same value on every variant (the design this product was split into).
+    values = {}
+    for s in matched:
+        for p in s["props"]:
+            values.setdefault(p["name"], set()).add(p["value"])
+    keep = {n for n, vals in values.items() if n.lower() not in drop and len(vals) > 1}
+    rows = [(v, {**s, "props": [p for p in s["props"] if p["name"] in keep]} if s else None) for v, s in rows]
+    matched = [s for _, s in rows if s]
+    if len(vars_) > 1 and any(not s["props"] for s in matched):
+        return {"product": product, "skip": "some variants would be left without options"}
     plan = variants.name_options(api_key, cfg, html.unescape(product["name"]), matched,
                                  hints=[html.unescape(t["name"]) for t in product.get("tags") or []])
     opts = plan["options"]
