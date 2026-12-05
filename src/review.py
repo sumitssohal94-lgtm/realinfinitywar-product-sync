@@ -183,7 +183,11 @@ def review(cfg, sheet, woo, api_key, again=False):
     learned = [o for o in sheet.overrides(30) if o.get("Your decision")]
     theme = current_theme(cfg)
     todo = []
-    for n, row in sheet.rows():
+    all_rows = sheet.rows()
+    print(f"{len(all_rows)} rows in Review; statuses: "
+          + str(Counter(r["Status"].split(":")[0].split(" (")[0][:20] for _, r in all_rows).most_common(8))
+          + "; calls: " + str(Counter(r.get("Claude's call", "")[:15] for _, r in all_rows).most_common(5)))
+    for n, row in all_rows:
         if waiting(row, again):
             try:
                 todo.append((n, row, json.loads(row["Data"])))
