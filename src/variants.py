@@ -238,6 +238,8 @@ def apply_plan(skus, plan):
 def _ordered(name, values):
     if is_size_attr(name):
         return sorted(values, key=size_sort_key)
+    if all(re.match(r"(number|no\.?|age)\s*\d+$", v.strip(), re.I) for v in values):
+        return sorted(values, key=lambda v: int(re.search(r"\d+", v).group()))
     if re.search(r"pack|quantity|pieces|set", name, re.I) and all(re.search(r"\d", v) for v in values):
         return sorted(values, key=lambda v: float(re.search(r"\d+(?:\.\d+)?", v).group()))
     return values
