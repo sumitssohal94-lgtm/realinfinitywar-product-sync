@@ -285,10 +285,14 @@ def main():
     cfg = load_config()
     sheet = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
     from .review import settle
-    settle(sheet)                       # your decisions vs Claude's calls; Claude's rejects you left alone are confirmed
+    only = set((env("UPLOAD_ONLY", required=False) or "").replace(",", " ").split()) or None
+    if only:
+        print(f"[upload] only the {len(only)} products you reviewed; newer rows wait for your review")
+    settle(sheet, only)                 # your decisions vs Claude's calls; Claude's rejects you left alone are confirmed
     note_review(sheet)                  # rows ticked Reject leave Review and are remembered
     todo = [(n, r) for n, r in sheet.rows()
-            if r["Approve"].upper() == "TRUE" and r["Reject"].upper() != "TRUE"
+            if (only is None or r["Product ID"].strip().lstrip("'") in only)
+            and r["Approve"].upper() == "TRUE" and r["Reject"].upper() != "TRUE"
             and (r["Status"].strip().upper() in READY or r["Status"].strip().upper().startswith(("NEW", "NEEDS CATEGORY", "NEEDS SIZE CHART", "UPLOAD WITHOUT CHART")))
             and r["Data"]]
     if not todo:

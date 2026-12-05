@@ -326,13 +326,16 @@ def review(cfg, sheet, woo, api_key, again=False):
     return brief
 
 
-def settle(sheet):
+def settle(sheet, only=None):
     """When the owner asks for an upload he has seen the list: every row he decided on is compared
     with Claude's call (the Overrides tab, which the review learns from), and Claude's rejects he
-    left alone are rejected for good."""
+    left alone are rejected for good. With `only` (product IDs), rows added since his review are
+    left for him to see."""
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     overrides, updates = [], {}
     for n, row in sheet.rows():
+        if only is not None and row.get("Product ID", "").strip().lstrip("'") not in only:
+            continue
         call = row.get("Claude's call", "").strip()
         if call not in ("Approve", "Reject", "Your call"):
             continue

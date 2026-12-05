@@ -2,6 +2,11 @@ name: 2. Upload approved products
 on:
   # Timer is off during setup. Claude adds a schedule here when you ask for one.
   workflow_dispatch:
+    inputs:
+      products:
+        description: "Only these AliExpress product IDs (space-separated): the rows the owner reviewed. Empty = every approved row"
+        required: false
+        default: ""
 concurrency:
   group: aliexpress
   cancel-in-progress: false
@@ -22,6 +27,7 @@ jobs:
       GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
       SHEET_ID: ${{ vars.SHEET_ID }}
       GH_TOKEN: ${{ secrets.GH_PAT }}
+      UPLOAD_ONLY: ${{ inputs.products }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
