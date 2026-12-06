@@ -564,9 +564,23 @@ def listed(cfg, sheet, ae, catalog, memory, api_key, path, limit):
     fresh = [i for i in dict.fromkeys(ids) if i not in memory.known_ids]
     print(f"{len(ids)} listings in {path}; {len(fresh)} not seen before")
     rows, off_theme, reasons, seen_listings = [], [], Counter(), set()
+    saved = 0
+
+    def save():
+        # Written as it goes, so a run that hits the time limit keeps what it found.
+        nonlocal saved
+        new = rows[saved:]
+        if new:
+            sheet.add_rows(new)
+            sheet.add_history([history_line("SUGGESTED", r["Product ID"].lstrip("'"), r["Title"],
+                                            json.loads(r["Data"])["photos"], row_code(r)) for r in new])
+        saved = len(rows)
+
     for n, pid in enumerate(fresh):
         if len(rows) >= limit:
             break
+        if n and n % 20 == 0:
+            save()
         print(f"Checking {pid}")
         try:
             rows.extend(evaluate(ae, cfg, {"product_id": pid, "title": "", "rating": None, "orders": None},
@@ -580,9 +594,7 @@ def listed(cfg, sheet, ae, catalog, memory, api_key, path, limit):
         except Exception as e:
             reasons["error"] += 1
             print(f"  error: {e}")
-    sheet.add_rows(rows)
-    sheet.add_history([history_line("SUGGESTED", r["Product ID"].lstrip("'"), r["Title"], json.loads(r["Data"])["photos"],
-                                    row_code(r)) for r in rows])
+    save()
     if off_theme:
         set_aside_off_theme(sheet, off_theme)
     summary = ", ".join(f"{k}: {v}" for k, v in reasons.most_common())

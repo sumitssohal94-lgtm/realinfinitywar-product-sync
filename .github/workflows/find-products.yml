@@ -42,7 +42,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 330
     env:
       AE_APP_KEY: ${{ vars.AE_APP_KEY }}
       AE_APP_SECRET: ${{ secrets.AE_APP_SECRET }}
