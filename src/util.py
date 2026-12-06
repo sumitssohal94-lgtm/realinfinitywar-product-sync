@@ -23,6 +23,18 @@ def env(name, required=True, default=None):
     return value
 
 
+def run_cap(cfg):
+    """Most products one run may handle (the owner's limit), or None when he OKed more for this run."""
+    if (env("RUN_OVER_LIMIT", required=False) or "").lower() in ("true", "1", "yes"):
+        return None
+    return int((cfg.get("limits") or {}).get("max_products_per_run") or 0) or None
+
+
+def capped(cfg, n):
+    cap = run_cap(cfg)
+    return min(n, cap) if cap else n
+
+
 def find_key(obj, key):
     """Depth-first search for the first value stored under `key`."""
     if isinstance(obj, dict):

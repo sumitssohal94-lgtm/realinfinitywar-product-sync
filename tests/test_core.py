@@ -289,7 +289,13 @@ def test_run_settings_from_chat(monkeypatch):
     monkeypatch.setenv("RUN_COUNT", "100")
     s = run_settings(CFG)
     assert s["queries"] == ["batman hoodie", "deadpool mug"] and s["rows"] == 100
-    assert s["candidates"] == 300 and 1 <= s["pages"] <= 10
+    assert s["candidates"] == 200 and 1 <= s["pages"] <= 10       # the owner's 200-per-run limit
+    monkeypatch.setenv("RUN_COUNT", "245")
+    assert run_settings(CFG)["rows"] == 200
+    monkeypatch.setenv("RUN_OVER_LIMIT", "true")                   # he OKed more for this run
+    s = run_settings(CFG)
+    assert s["rows"] == 245 and s["candidates"] == 300
+    monkeypatch.delenv("RUN_OVER_LIMIT")
 
 
 def test_search_and_freight_parsers():

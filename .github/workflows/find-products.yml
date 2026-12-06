@@ -36,6 +36,10 @@ on:
       replaces:
         description: "With a listing: store product IDs these products replace (hidden once uploaded)"
         required: false
+      over_limit:
+        description: "The owner OKed more than the 200-products-per-run limit for this run"
+        type: boolean
+        default: false
 concurrency:
   group: aliexpress
   cancel-in-progress: false
@@ -64,6 +68,7 @@ jobs:
       SPLIT_BY: ${{ inputs.split_by }}
       REPLACES: ${{ inputs.replaces }}
       RUN_COUNT: ${{ inputs.count }}
+      RUN_OVER_LIMIT: ${{ inputs.over_limit && 'true' || '' }}
       DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
       REFRESH: ${{ inputs.refresh && '1' || '' }}
       REVIEW_ALL: ${{ inputs.review_all && '1' || '' }}

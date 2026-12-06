@@ -15,6 +15,12 @@ store:
   ship_to_country: US        # prices and delivery times are checked for this country
   language: en
 
+limits:
+  # Owner, Dec 6: no run handles more than this many products unless he says otherwise
+  # (then the run is started with over_limit ticked). Searches check at most this many listings,
+  # uploads put up at most this many products, sheet reviews judge at most this many rows.
+  max_products_per_run: 200
+
 search:
   # One AliExpress keyword search per line. Add, remove or change freely.
   queries:

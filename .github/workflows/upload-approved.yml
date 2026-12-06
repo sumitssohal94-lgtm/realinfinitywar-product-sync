@@ -11,6 +11,10 @@ on:
         description: "Also approve rows with these Claude's calls (comma-separated, e.g. Your call), when the owner says so"
         required: false
         default: ""
+      over_limit:
+        description: "The owner OKed more than the 200-products-per-run limit for this run"
+        type: boolean
+        default: false
 concurrency:
   group: aliexpress
   cancel-in-progress: false
@@ -32,6 +36,7 @@ jobs:
       SHEET_ID: ${{ vars.SHEET_ID }}
       GH_TOKEN: ${{ secrets.GH_PAT }}
       UPLOAD_ONLY: ${{ inputs.products }}
+      RUN_OVER_LIMIT: ${{ inputs.over_limit && 'true' || '' }}
       UPLOAD_APPROVE_CALLS: ${{ inputs.approve_calls }}
     steps:
       - uses: actions/checkout@v4

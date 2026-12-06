@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from . import ai
 from .catalog import (Catalog, canonical_tags, match_categories, restrict_tags, show_tags_only, split_categories,
                       split_tags, tag_key)
-from .util import env, load_config, sheet_text, to_float
+from .util import capped, env, load_config, run_cap, sheet_text, to_float
 
 DONE = ("UPLOADED", "UPLOADING", "ALREADY IN STORE", "OUT OF STOCK", "DROPPED")
 CALLS = {"approve": "Approve", "reject": "Reject", "your_call": "Your call"}
@@ -258,6 +258,9 @@ def review(cfg, sheet, woo, api_key, again=False):
                 todo.append((n, row, json.loads(row["Data"])))
             except ValueError:
                 continue
+    if len(todo) > capped(cfg, len(todo)):
+        print(f"[review] {len(todo) - capped(cfg, len(todo))} rows wait for the next review (limit of {run_cap(cfg)} per run)")
+        todo = todo[:capped(cfg, len(todo))]
     if not todo:
         print("[review] nothing new to review")
         return ""

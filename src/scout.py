@@ -17,7 +17,7 @@ from .dedupe import PER_FIND, Memory, history_line, row_code
 from .ids import product_code
 from .pricing import margin, price_for
 from .sheet import DrySheet, Sheet
-from .util import dump_debug, env, load_config, shape, sheet_text, to_float
+from .util import dump_debug, env, load_config, shape, sheet_text, to_float, capped, run_cap
 from .woo import Woo
 
 
@@ -120,7 +120,7 @@ def run_settings(cfg):
     pages = search["pages_per_query"]
     if count:
         pages = min(max(math.ceil(candidates * 1.5 / (len(queries) * search["page_size"])), 1), 10)
-    return {"queries": queries, "rows": rows, "candidates": candidates, "pages": pages}
+    return {"queries": queries, "rows": capped(cfg, rows), "candidates": capped(cfg, candidates), "pages": pages}
 
 
 def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_listings, only_design=None, skipped=None):
@@ -478,7 +478,7 @@ def run(cfg, sheet):
     if theme and not (env("RUN_QUERIES", required=False) or "").strip():
         settings["queries"] = theme_queries(theme, catalog)      # the theme with every kind of product
         if int(env("RUN_COUNT", required=False) or 0) == 0:
-            settings["rows"], settings["candidates"] = 150, 300
+            settings["rows"], settings["candidates"] = capped(cfg, 150), capped(cfg, 300)
         settings["pages"] = 1
         print(f"Theme search: {len(settings['queries'])} searches, e.g. {', '.join(settings['queries'][:6])}")
     refreshing = bool(env("REFRESH", required=False))
@@ -563,6 +563,10 @@ def listed(cfg, sheet, ae, catalog, memory, api_key, path, limit):
     ids = [l.strip() for l in open(path) if l.strip().isdigit()]
     fresh = [i for i in dict.fromkeys(ids) if i not in memory.known_ids]
     print(f"{len(ids)} listings in {path}; {len(fresh)} not seen before")
+    limit = capped(cfg, limit)
+    if len(fresh) > capped(cfg, len(fresh)):
+        print(f"[find] {len(fresh) - capped(cfg, len(fresh))} listings wait for the next run (limit of {run_cap(cfg)} per run)")
+        fresh = fresh[:capped(cfg, len(fresh))]
     rows, off_theme, reasons, seen_listings = [], [], Counter(), set()
     saved = 0
 
