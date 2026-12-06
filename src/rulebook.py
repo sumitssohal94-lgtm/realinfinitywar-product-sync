@@ -72,6 +72,9 @@ START = [
                "box, logo or name. Every product here is character merchandise, so a character alone is not a brand risk, "
                "and neither is the studio that owns the theme (Marvel, DC, Netflix, Illumination, Universal).",
      "Claude, Dec 5 (so not every product goes to the owner)", "2026-12-05"),
+    ("Review", "Tag problems, a low number of clean photos and a missing size chart are fixed or handled by the "
+               "system, so they never send a product to the owner on their own.", "Claude, Dec 6 (owner: fewer photos is fine)",
+     "2026-12-06"),
     ("Review", "Claude's rejects stay in the sheet until the owner has seen them. Asking for an upload means he has.",
      "Owner, Dec 5", "2026-12-05"),
     ("Review", "Products are uploaded only when the owner asks.", "Owner, Dec 5", "2026-12-05"),

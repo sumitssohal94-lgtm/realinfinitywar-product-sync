@@ -40,6 +40,10 @@ STORE CATEGORIES (copy a whole line exactly when you change a category):
 
 Judge the product itself. Whether a tag or category is new does NOT change your call: the owner
 approves new tags and categories separately (still fix wrong tags and categories).
+These are never a reason for "your_call" or "reject", because the system handles them:
+- tag problems (a character tag on a show-only theme, a wrong or new tag): put them in remove_tags
+- how many photos are clean: the owner accepts few photos; only clean ones are uploaded
+- a missing size chart: the upload reads the supplier's chart or holds the product itself
 
 For each product (its main photo follows its text) decide:
 - call: "approve" (meets every rule and would sell here), "reject" (breaks a rule that can't be fixed:
