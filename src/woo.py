@@ -1,4 +1,5 @@
 """WooCommerce REST API client."""
+import threading
 import time
 from collections import Counter
 
@@ -12,6 +13,20 @@ class WooError(RuntimeError):
 
 
 class Woo:
+    # The store's firewall (Wordfence) blocks a visitor that sends requests too fast, so every run
+    # keeps at least this long between two requests to the store (about 150 a minute at most).
+    GAP = 0.4
+    _lock = threading.Lock()
+    _last = 0.0
+
+    @classmethod
+    def _pace(cls):
+        with cls._lock:
+            wait = cls._last + cls.GAP - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            cls._last = time.monotonic()
+
     def __init__(self, store_url, key, secret):
         self.store_url = store_url.rstrip("/")
         self.base = self.store_url + "/wp-json/wc/v3/"
@@ -25,6 +40,7 @@ class Woo:
         blocked_waits = [30, 60, 120, 240]     # the store's firewall (Wordfence) limits a busy visitor for a few minutes
         attempt = 0
         while attempt < 3:
+            self._pace()
             p = dict(params or {})
             kwargs = {}
             if self.query_auth:
