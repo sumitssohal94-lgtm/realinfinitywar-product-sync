@@ -312,6 +312,14 @@ def main():
     only = set((env("UPLOAD_ONLY", required=False) or "").replace(",", " ").split()) or None
     if only:
         print(f"[upload] only the {len(only)} products you reviewed; newer rows wait for your review")
+    # "All your call approved": the owner can approve every row with a given call in one go.
+    calls = {c.strip().lower() for c in (env("UPLOAD_APPROVE_CALLS", required=False) or "").split(",") if c.strip()}
+    if calls:
+        ticks = {n: {"Approve": "TRUE"} for n, r in sheet.rows()
+                 if (only is None or r["Product ID"].strip().lstrip("'") in only)
+                 and r.get("Claude's call", "").strip().lower() in calls and r["Reject"].upper() != "TRUE"}
+        sheet.set_many(ticks)
+        print(f"[upload] approved {len(ticks)} rows marked {', '.join(sorted(calls))}, as you asked")
     settle(sheet, only)                 # your decisions vs Claude's calls; Claude's rejects you left alone are confirmed
     note_review(sheet)                  # rows ticked Reject leave Review and are remembered
     todo = [(n, r) for n, r in sheet.rows()

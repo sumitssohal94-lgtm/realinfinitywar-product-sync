@@ -7,13 +7,17 @@ on:
         description: "Only these AliExpress product IDs (space-separated): the rows the owner reviewed. Empty = every approved row"
         required: false
         default: ""
+      approve_calls:
+        description: "Also approve rows with these Claude's calls (comma-separated, e.g. Your call), when the owner says so"
+        required: false
+        default: ""
 concurrency:
   group: aliexpress
   cancel-in-progress: false
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 350
     env:
       AE_APP_KEY: ${{ vars.AE_APP_KEY }}
       AE_APP_SECRET: ${{ secrets.AE_APP_SECRET }}
@@ -28,6 +32,7 @@ jobs:
       SHEET_ID: ${{ vars.SHEET_ID }}
       GH_TOKEN: ${{ secrets.GH_PAT }}
       UPLOAD_ONLY: ${{ inputs.products }}
+      UPLOAD_APPROVE_CALLS: ${{ inputs.approve_calls }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
