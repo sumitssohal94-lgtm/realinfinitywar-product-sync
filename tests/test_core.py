@@ -125,6 +125,8 @@ def test_only_tags_that_will_be_applied_wait_for_an_ok():
     # Minions and Stranger Things products carry only the show's tag, so their character tags need no OK
     assert gate("Minions", ["Despicable Me", "Stuart", "Minions"], "Despicable Me, Stuart, Minion, Minions") == "through"
     assert gate("Stranger Things", ["Eleven", "Dustin", "Stranger Things"], "Eleven, Dustin, Stranger Things") == "through"
+    # made-up tags (Funko Pop, Netflix...) don't go on a show-only product either, so they need no OK
+    assert gate("Stranger Things", ["Funko Pop", "Netflix"], "Stranger Things, Funko Pop, Netflix, MARVEL") == "through"
     # a new tag that would really go on the product still waits
     assert gate("", ["Squirrel Girl"], "MARVEL, Squirrel Girl").startswith("NEW (new tags: Squirrel Girl)")
 

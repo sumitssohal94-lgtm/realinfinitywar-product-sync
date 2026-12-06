@@ -193,13 +193,18 @@ class Catalog:
         self.tags_in_use = [n for n, count in named if count > 0 and _SANE.match(n) and tag_key(n) not in never]
 
 
-def show_tags_only(cfg, names, theme_name):
+def show_tags_only(cfg, names, theme_name, known=None):
     """For a show or film whose characters aren't famous on their own (Stranger Things, Minions,
-    KPop Demon Hunters), the show's tag replaces its character and group tags."""
+    KPop Demon Hunters), the show's tag replaces its character and group tags. With `known` (the
+    store's tags), such a product also gets no tag the store doesn't already have ("Stranger Things
+    only": no Funko Pop, Netflix, Party or Retro 80s tags made up for it)."""
     themes = {t["name"].lower(): t for t in (cfg.get("themes") or {}).values()}
     t = themes.get((theme_name or "").lower())
     if not t or t.get("character_tags", True):
         return names
+    if known is not None:
+        ok = {tag_key(k) for k in known} | {tag_key(a) for a in (cfg.get("tags") or {}).get("approved_new") or []}
+        names = [n for n in names if tag_key(n) in ok or tag_key(n) == tag_key(t["tag"])]
     words = list(t.get("keywords") or []) + list(t.get("also_allowed") or []) + list(t.get("drop_tags") or [])
     for c in t.get("characters") or []:
         words += [w.strip() for w in re.split(r"[/(),]", str(c)) if w.strip()]

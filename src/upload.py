@@ -76,7 +76,7 @@ def row_tags(cfg, data, row, catalog, paths=(), title=""):
     if not names and data.get("v", 1) < 2:
         known = {tag_key(t) for t in catalog.tags}       # old rows carried free-form search tags:
         names = [t for t in data.get("seo", {}).get("tags", []) if tag_key(t) in known]   # keep only real store tags
-    names = show_tags_only(cfg, restrict_tags(cfg, names, list(paths), title), data.get("theme"))
+    names = show_tags_only(cfg, restrict_tags(cfg, names, list(paths), title), data.get("theme"), catalog.tags)
     return canonical_tags(names, catalog.tags, rules.get("max", 10), rules.get("never") or [])
 
 
@@ -216,7 +216,7 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
     # Stranger Things...) and the category limits drop character and other tags before upload.
     names = split_tags(row.get("Tags")) or list(data.get("new_tags") or [])
     paths = row_category_paths(cfg, data, row, catalog)
-    used = {tag_key(t) for t in show_tags_only(cfg, restrict_tags(cfg, names, paths, row.get("Title", "")), data.get("theme"))}
+    used = {tag_key(t) for t in show_tags_only(cfg, restrict_tags(cfg, names, paths, row.get("Title", "")), data.get("theme"), catalog.tags)}
     pending = [t for t in data.get("new_tags") or []
                if tag_key(t) in used and tag_key(t) not in store_tags | approved | blocked]
     if pending:

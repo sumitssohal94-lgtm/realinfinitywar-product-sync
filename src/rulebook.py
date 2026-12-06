@@ -28,7 +28,7 @@ START = [
     ("Tags", "Tag the universe (MARVEL, DC), the team, famous characters and the film or event. A character is famous "
              "when it has comics, films or series of its own (Spider-Man, Batman, Thor, Hulk, Cyclops, Ant-Man, Winter "
              "Soldier). Characters who only exist inside one show or film (Stranger Things, Minions, KPop Demon Hunters) "
-             "get only the show's tag: no character or group tags. When unsure, the new tag goes to the owner.", "Owner, Dec 3", "2026-12-03"),
+             "get only the show's tag: no character or group tags, and no other new tag. When unsure, the new tag goes to the owner.", "Owner, Dec 3", "2026-12-03"),
     ("Tags", "The Doctor Doom tag only goes on products that show Doctor Doom. Other figures from the Avengers: Doomsday "
              "line get Avengers Doomsday, not Doctor Doom.", "Owner, Dec 3", "2026-12-03"),
     ("Tags", "The Avengers tag is fine on any Marvel hero product (they're under the Marvel umbrella).", "Owner, Dec 5", "2026-12-05"),
@@ -69,7 +69,8 @@ START = [
     ("Review", "Always 'Your call': a new tag or category, high brand risk, price or margin outside the rules, a price well "
                "above similar products in the store, or anything Claude isn't sure about.", "Owner, Dec 5", "2026-12-05"),
     ("Review", "High brand risk means the product shows another company's brand: a Funko, Hasbro, LEGO, Bandai or Hot Toys "
-               "box, logo or name. Every product here is character merchandise, so a character alone is not a brand risk.",
+               "box, logo or name. Every product here is character merchandise, so a character alone is not a brand risk, "
+               "and neither is the studio that owns the theme (Marvel, DC, Netflix, Illumination, Universal).",
      "Claude, Dec 5 (so not every product goes to the owner)", "2026-12-05"),
     ("Review", "Claude's rejects stay in the sheet until the owner has seen them. Asking for an upload means he has.",
      "Owner, Dec 5", "2026-12-05"),
@@ -81,8 +82,12 @@ START = [
 
 # Rules the owner has since changed: the old wording in the Rules tab is replaced by the new.
 REPLACED = {
+    "Tag the universe (MARVEL, DC), the team, famous characters and the film or event. A character is famous when it has comics, films or series of its own (Spider-Man, Batman, Thor, Hulk, Cyclops, Ant-Man, Winter Soldier). Characters who only exist inside one show or film (Stranger Things, Minions, KPop Demon Hunters) get only the show's tag: no character or group tags. When unsure, the new tag goes to the owner.":
+        "Tag the universe (MARVEL, DC), the team, famous characters and the film or event. A character is famous when it has comics, films or series of its own (Spider-Man, Batman, Thor, Hulk, Cyclops, Ant-Man, Winter Soldier). Characters who only exist inside one show or film (Stranger Things, Minions, KPop Demon Hunters) get only the show's tag: no character or group tags, and no other new tag. When unsure, the new tag goes to the owner.",
+    "High brand risk means the product shows another company's brand: a Funko, Hasbro, LEGO, Bandai or Hot Toys box, logo or name. Every product here is character merchandise, so a character alone is not a brand risk.":
+        "High brand risk means the product shows another company's brand: a Funko, Hasbro, LEGO, Bandai or Hot Toys box, logo or name. Every product here is character merchandise, so a character alone is not a brand risk, and neither is the studio that owns the theme (Marvel, DC, Netflix, Illumination, Universal).",
     "Tag the universe (MARVEL, DC), the team, every character and the film or event. Character and event tags are needed for filters and Google feeds.":
-        "Tag the universe (MARVEL, DC), the team, famous characters and the film or event. A character is famous when it has comics, films or series of its own (Spider-Man, Batman, Thor, Hulk, Cyclops, Ant-Man, Winter Soldier). Characters who only exist inside one show or film (Stranger Things, Minions, KPop Demon Hunters) get only the show's tag: no character or group tags. When unsure, the new tag goes to the owner.",
+        "Tag the universe (MARVEL, DC), the team, famous characters and the film or event. A character is famous when it has comics, films or series of its own (Spider-Man, Batman, Thor, Hulk, Cyclops, Ant-Man, Winter Soldier). Characters who only exist inside one show or film (Stranger Things, Minions, KPop Demon Hunters) get only the show's tag: no character or group tags, and no other new tag. When unsure, the new tag goes to the owner.",
     "The KPop Demon Hunters girl group tag is spelled Huntrix.":
         "KPop Demon Hunters products get only the KPop Demon Hunters tag (no Huntrix, Saja Boys or character tags).",
     "One spelling per character, full name where a first name could mean anyone (Dustin Henderson, Mike Wheeler, Will Byers, Jim Hopper).":

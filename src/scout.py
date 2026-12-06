@@ -288,7 +288,7 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
         char = theme.get("character_tag")
         shown = " ".join(vision.get("raw_characters") or vision.get("characters") or []).lower()
         extra = [char] if char and char.split()[-1].lower() in shown else []
-        vision["tags"] = show_tags_only(cfg, list(dict.fromkeys(vision["tags"] + [theme["tag"]] + extra)), theme["name"])
+        vision["tags"] = show_tags_only(cfg, list(dict.fromkeys(vision["tags"] + [theme["tag"]] + extra)), theme["name"], catalog.tags)
     vision["tags"] = restrict_tags(cfg, vision["tags"], vision["categories"], p["title"])
     known_tags = {tag_key(t) for t in catalog.tags}
     new_tags = [t for t in vision["tags"] if tag_key(t) not in known_tags]

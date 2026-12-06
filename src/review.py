@@ -47,7 +47,9 @@ For each product (its main photo follows its text) decide:
   should judge, or you are not sure)
 - reason: one short sentence a busy owner understands
 - other_brand: true only if the photo or title shows another company's brand (a Funko, Hasbro, LEGO,
-  Bandai or Hot Toys box, logo or name); a character on its own is not a brand
+  Bandai or Hot Toys box, logo or name); a character on its own is not a brand, and neither is the
+  name or logo of the studio that owns the theme (Marvel, DC, Netflix for Stranger Things,
+  Illumination or Universal for Minions)
 - fixes: ONLY what must change, else {{}}:
     "title": the corrected title (character + plain product type first, then what tells it apart: colour,
              design, size, pieces; 40-70 characters; no supplier wording). Leave a good title alone.
@@ -86,7 +88,7 @@ def hard_checks(cfg, row, data, medians, catalog):
         rename = {tag_key(k): v for k, v in ((cfg.get("tags") or {}).get("rename") or {}).items()}
         pending = [rename.get(tag_key(t), t.strip()) for t in row["Status"].split(":", 1)[1].split(")")[0].split(",") if t.strip()]
         ok = {tag_key(t) for t in catalog.tags} | {tag_key(t) for t in (cfg.get("tags") or {}).get("approved_new") or []}
-        pending = [t for t in pending if t in show_tags_only(cfg, pending, data.get("theme"))]
+        pending = [t for t in pending if t in show_tags_only(cfg, pending, data.get("theme"), catalog.tags)]
         if any(tag_key(t) not in ok for t in pending):
             reasons.append("new tags to approve")
     if status.startswith("NEEDS SIZE CHART"):
@@ -167,7 +169,7 @@ def apply_fixes(cfg, row, data, fixes, catalog, theme):
     new = [t for t in tags if tag_key(t) not in remove] + add
     paths = match_categories(split_categories(cells.get("Category") or row.get("Category")), catalog.all_paths, 10)
     new = canonical_tags(show_tags_only(cfg, restrict_tags(cfg, new, paths, cells.get("Title") or row["Title"]),
-                                        data.get("theme")), catalog.tags,
+                                        data.get("theme"), catalog.tags), catalog.tags,
                          (cfg.get("tags") or {}).get("max", 10), (cfg.get("tags") or {}).get("never") or [])
     if [tag_key(t) for t in new] != [tag_key(t) for t in tags]:
         cells["Tags"] = sheet_text(", ".join(new))
@@ -307,7 +309,7 @@ def review(cfg, sheet, woo, api_key, again=False):
         status = row["Status"]
         if status.upper().startswith("NEW (NEW TAGS"):
             names = [rename.get(tag_key(t), t.strip()) for t in status.split(":", 1)[1].split(")")[0].split(",")]
-            names = show_tags_only(cfg, [t for t in names if t], data.get("theme"))
+            names = show_tags_only(cfg, [t for t in names if t], data.get("theme"), catalog.tags)
             new_tags.update(t for t in names if tag_key(t) not in approved)
         if status.upper().startswith("NEEDS CATEGORY"):
             new_cats[status.split(":", 1)[1].split("(")[0].strip()] += 1
