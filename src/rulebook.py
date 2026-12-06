@@ -72,9 +72,8 @@ START = [
                "box, logo or name. Every product here is character merchandise, so a character alone is not a brand risk, "
                "and neither is the studio that owns the theme (Marvel, DC, Netflix, Illumination, Universal).",
      "Claude, Dec 5 (so not every product goes to the owner)", "2026-12-05"),
-    ("Runs", "No run handles more than 200 products: a search checks at most 200 listings, an upload puts up at most "
-             "200 products and a sheet review judges at most 200 rows. The rest wait for the next run, unless the owner "
-             "says otherwise.", "Owner, Dec 6", "2026-12-06"),
+    ("Search", "A search adds at most 200 rows to the sheet, unless the owner names a number for that run "
+               "(more or fewer).", "Owner, Dec 6", "2026-12-06"),
     ("Review", "Tag problems, a low number of clean photos and a missing size chart are fixed or handled by the "
                "system, so they never send a product to the owner on their own.", "Claude, Dec 6 (owner: fewer photos is fine)",
      "2026-12-06"),

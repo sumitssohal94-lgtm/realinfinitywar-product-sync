@@ -13,7 +13,7 @@ from .dedupe import history_line, row_code, PER_FIND, Memory, note_review
 from .ids import google_fields, google_meta, product_code, variant_code
 from .pricing import price_for, scaled
 from .sheet import Sheet
-from .util import env, load_config, to_float, capped, run_cap
+from .util import env, load_config, to_float
 from .woo import Woo
 
 READY = {"NEW", "RETRY", ""}
@@ -327,9 +327,6 @@ def main():
             and r["Approve"].upper() == "TRUE" and r["Reject"].upper() != "TRUE"
             and (r["Status"].strip().upper() in READY or r["Status"].strip().upper().startswith(("NEW", "NEEDS CATEGORY", "NEEDS SIZE CHART", "UPLOAD WITHOUT CHART")))
             and r["Data"]]
-    if len(todo) > capped(cfg, len(todo)):
-        print(f"[upload] {len(todo) - capped(cfg, len(todo))} approved rows wait for the next upload (limit of {run_cap(cfg)} per run)")
-        todo = todo[:capped(cfg, len(todo))]
     if not todo:
         print("Nothing approved to upload.")
         return

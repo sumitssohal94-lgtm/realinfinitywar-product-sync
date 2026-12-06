@@ -120,7 +120,7 @@ def run_settings(cfg):
     pages = search["pages_per_query"]
     if count:
         pages = min(max(math.ceil(candidates * 1.5 / (len(queries) * search["page_size"])), 1), 10)
-    return {"queries": queries, "rows": capped(cfg, rows), "candidates": capped(cfg, candidates), "pages": pages}
+    return {"queries": queries, "rows": capped(cfg, rows), "candidates": candidates, "pages": pages}
 
 
 def evaluate(ae, cfg, candidate, catalog, memory, api_key, debug_count, seen_listings, only_design=None, skipped=None):
@@ -478,7 +478,7 @@ def run(cfg, sheet):
     if theme and not (env("RUN_QUERIES", required=False) or "").strip():
         settings["queries"] = theme_queries(theme, catalog)      # the theme with every kind of product
         if int(env("RUN_COUNT", required=False) or 0) == 0:
-            settings["rows"], settings["candidates"] = capped(cfg, 150), capped(cfg, 300)
+            settings["rows"], settings["candidates"] = capped(cfg, 150), 300
         settings["pages"] = 1
         print(f"Theme search: {len(settings['queries'])} searches, e.g. {', '.join(settings['queries'][:6])}")
     refreshing = bool(env("REFRESH", required=False))
@@ -563,10 +563,9 @@ def listed(cfg, sheet, ae, catalog, memory, api_key, path, limit):
     ids = [l.strip() for l in open(path) if l.strip().isdigit()]
     fresh = [i for i in dict.fromkeys(ids) if i not in memory.known_ids]
     print(f"{len(ids)} listings in {path}; {len(fresh)} not seen before")
+    if capped(cfg, limit) < limit:
+        print(f"[find] at most {run_cap(cfg)} rows go to the sheet this run (your limit); the rest of the file waits")
     limit = capped(cfg, limit)
-    if len(fresh) > capped(cfg, len(fresh)):
-        print(f"[find] {len(fresh) - capped(cfg, len(fresh))} listings wait for the next run (limit of {run_cap(cfg)} per run)")
-        fresh = fresh[:capped(cfg, len(fresh))]
     rows, off_theme, reasons, seen_listings = [], [], Counter(), set()
     saved = 0
 

@@ -16,10 +16,9 @@ store:
   language: en
 
 limits:
-  # Owner, Dec 6: no run handles more than this many products unless he says otherwise
-  # (then the run is started with over_limit ticked). Searches check at most this many listings,
-  # uploads put up at most this many products, sheet reviews judge at most this many rows.
-  max_products_per_run: 200
+  # Owner, Dec 6: a search adds at most this many rows to the sheet, unless he names a number
+  # for that run (then it is started with that count, and over_limit ticked if it is higher).
+  max_sheet_rows_per_run: 200
 
 search:
   # One AliExpress keyword search per line. Add, remove or change freely.

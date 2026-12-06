@@ -13,10 +13,6 @@ on:
         description: "Rewrite the Rules tab from the starting rules (loses edits made in the tab)"
         type: boolean
         default: false
-      over_limit:
-        description: "The owner OKed more than the 200-products-per-run limit for this run"
-        type: boolean
-        default: false
 concurrency:
   group: review
   cancel-in-progress: false
@@ -32,7 +28,6 @@ jobs:
       GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
       SHEET_ID: ${{ vars.SHEET_ID }}
       REVIEW_ALL: ${{ inputs.all && '1' || '' }}
-      RUN_OVER_LIMIT: ${{ inputs.over_limit && 'true' || '' }}
       THEME: ${{ inputs.theme }}
       RULES_RESET: ${{ inputs.rules_reset && '1' || '' }}
     steps:

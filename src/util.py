@@ -24,10 +24,10 @@ def env(name, required=True, default=None):
 
 
 def run_cap(cfg):
-    """Most products one run may handle (the owner's limit), or None when he OKed more for this run."""
+    """Most rows one search may add to the sheet (the owner's limit), or None when he asked for more this run."""
     if (env("RUN_OVER_LIMIT", required=False) or "").lower() in ("true", "1", "yes"):
         return None
-    return int((cfg.get("limits") or {}).get("max_products_per_run") or 0) or None
+    return int((cfg.get("limits") or {}).get("max_sheet_rows_per_run") or 0) or None
 
 
 def capped(cfg, n):

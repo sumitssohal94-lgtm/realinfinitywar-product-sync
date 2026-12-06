@@ -37,7 +37,7 @@ on:
         description: "With a listing: store product IDs these products replace (hidden once uploaded)"
         required: false
       over_limit:
-        description: "The owner OKed more than the 200-products-per-run limit for this run"
+        description: "The owner named more than 200 rows for this search (lifts the limit for this run)"
         type: boolean
         default: false
 concurrency:
