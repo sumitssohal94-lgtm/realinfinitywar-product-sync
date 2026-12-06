@@ -7,6 +7,10 @@ on:
         description: "Only these AliExpress product IDs (space-separated): the rows the owner reviewed. Empty = every approved row"
         required: false
         default: ""
+      status:
+        description: "Only rows whose Status starts with this (e.g. UPLOAD WITHOUT CHART)"
+        required: false
+        default: ""
       approve_calls:
         description: "Also approve rows with these Claude's calls (comma-separated, e.g. Your call), when the owner says so"
         required: false
@@ -33,6 +37,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GH_PAT }}
       UPLOAD_ONLY: ${{ inputs.products }}
       UPLOAD_APPROVE_CALLS: ${{ inputs.approve_calls }}
+      UPLOAD_ONLY_STATUS: ${{ inputs.status }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

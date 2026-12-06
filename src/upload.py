@@ -105,6 +105,12 @@ def design_skus(skus, design):
     return keep
 
 
+# Another company's branded goods (Funko, POP MART...) stay in the store but out of the Google feed:
+# Google suspends whole accounts for counterfeit branded products. Owner, Dec 6.
+OTHER_BRAND = re.compile(r"another company's brand|funko|pocket pop|bitty pop|pop ?mart", re.I)
+FEED_FLAG = "_riw_google_feed"
+
+
 def build_product(cfg, data, skus, seo, user_price, category_ids=(), tag_ids=(), seo_plugin="none", rename_images=False,
                   google=None):
     rules = cfg["pricing"]
@@ -281,6 +287,8 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
         tag_ids=woo.tag_ids(row_tags(cfg, data, row, catalog, paths, seo["title"])), seo_plugin=woo.seo_plugin(),
         rename_images=renamed != first_image and image_ok(renamed), google=google_fields(cfg, paths),
     )
+    if OTHER_BRAND.search(f'{row.get("Why", "")} {row.get("Title", "")}'):
+        payload["meta_data"].append({"key": FEED_FLAG, "value": "no"})   # sold in the store, not sent to Google
     product = woo.create_product(payload)
     if variations:
         uploaded = {img.get("name"): img["id"] for img in product.get("images", [])}
@@ -312,6 +320,11 @@ def main():
     only = set((env("UPLOAD_ONLY", required=False) or "").replace(",", " ").split()) or None
     if only:
         print(f"[upload] only the {len(only)} products you reviewed; newer rows wait for your review")
+    status_only = (env("UPLOAD_ONLY_STATUS", required=False) or "").strip().upper()
+    if status_only:
+        ids = {r["Product ID"].strip().lstrip("'") for _, r in sheet.rows() if r["Status"].strip().upper().startswith(status_only)}
+        only = (only & ids) if only else ids
+        print(f"[upload] only the {len(ids)} products whose status starts with {status_only}")
     # "All your call approved": the owner can approve every row with a given call in one go.
     calls = {c.strip().lower() for c in (env("UPLOAD_APPROVE_CALLS", required=False) or "").split(",") if c.strip()}
     if calls:

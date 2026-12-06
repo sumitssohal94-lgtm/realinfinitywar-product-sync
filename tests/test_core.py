@@ -1008,3 +1008,14 @@ def test_apply_plan_renames_merges_and_prices_per_colour():
     costs = group_costs(out)
     assert costs[group_key(out[0]["props"])] in (11.0, 8.0)
     assert costs[(("Color", "Pink"),)] == 11.0                       # both Pink sizes sell at the dearer cost
+
+
+def test_branded_products_stay_out_of_google():
+    from src.upload import OTHER_BRAND
+    from src.merchant import build_items
+    assert OTHER_BRAND.search("shows another company's brand. Funko box")
+    assert OTHER_BRAND.search("Minion figure from a POP MART-style series")
+    assert not OTHER_BRAND.search("On-theme Doctor Doom mug with clean photos")
+    p = {"id": 1, "status": "publish", "images": [{"src": "x.jpg"}], "meta_data": [{"key": "_riw_google_feed", "value": "no"}]}
+    items, skipped = build_items(CFG, [(p, [])], {})
+    assert not items and skipped[0][1].startswith("another company's brand")

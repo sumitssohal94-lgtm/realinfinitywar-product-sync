@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "whoami, register, setup, dry (build and show, send nothing), push, status"
+        description: "whoami, register, setup, dry (build and show, send nothing), push, status, keep-out-brands (mark branded products he approved so they stay out of Google)"
         type: choice
-        options: ["dry", "push", "status", "whoami", "register", "setup"]
+        options: ["dry", "push", "status", "whoami", "register", "setup", "keep-out-brands"]
         default: "dry"
       limit:
         description: "Only the first N products (0 = all). A limited push removes nothing."
@@ -34,3 +34,4 @@ jobs:
           WC_KEY: ${{ secrets.WC_KEY }}
           WC_SECRET: ${{ secrets.WC_SECRET }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SHEET_ID: ${{ vars.SHEET_ID }}

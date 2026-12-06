@@ -164,6 +164,9 @@ def build_items(cfg, store, paths):
         if p.get("status") != "publish" or p.get("catalog_visibility") == "hidden":
             skipped.append((p["id"], "hidden"))
             continue
+        if any(m.get("key") == "_riw_google_feed" and str(m.get("value")).lower() == "no" for m in p.get("meta_data") or []):
+            skipped.append((p["id"], "another company's brand: kept out of Google"))
+            continue
         images = [i.get("src") for i in p.get("images") or [] if i.get("src")]
         if not images:
             skipped.append((p["id"], "no photo"))
@@ -355,6 +358,32 @@ class Merchant:
         return total, shown, issues.most_common(limit)
 
 
+def keep_out_brands(cfg):
+    """Owner, Dec 6: the Funko, POP MART and other branded products he approved stay in the store but
+    are kept out of the Google feed. Found from Claude's reasons on the Overrides tab."""
+    from .sheet import Sheet
+    from .upload import FEED_FLAG, OTHER_BRAND
+    sheet = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
+    flagged = {o["Product ID"].strip().lstrip("'"): o["Title"] for o in sheet.overrides(last=100000)
+               if OTHER_BRAND.search(" ".join((o.get("Claude's reason", ""), o.get("Title", ""))))}
+    print(f"{len(flagged)} AliExpress listings with another company's brand among your approvals")
+    woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
+    page, todo = 1, []
+    while True:
+        batch = woo._req("GET", "products", params={"per_page": 100, "page": page, "status": "any", "_fields": "id,name,meta_data"})
+        for p in batch:
+            meta = {m.get("key"): str(m.get("value")) for m in p.get("meta_data") or []}
+            if meta.get("_ae_product_id") in flagged and meta.get(FEED_FLAG) != "no":
+                todo.append(p)
+        if len(batch) < 100:
+            break
+        page += 1
+    for i in range(0, len(todo), 100):
+        woo._req("POST", "products/batch", json_body={"update": [
+            {"id": p["id"], "meta_data": [{"key": FEED_FLAG, "value": "no"}]} for p in todo[i:i + 100]]})
+    print(f"[merchant] Kept out of Google: {len(todo)} products. " + "; ".join(f'{p["id"]} {p["name"][:50]}' for p in todo))
+
+
 def main():
     cfg = load_config()
     action = env("MERCHANT_ACTION", required=False, default="dry") or "dry"
@@ -362,6 +391,9 @@ def main():
     if action == "whoami":
         info, _ = credentials()
         print(f"Service account: {info.get('client_email')}  (Google Cloud project: {info.get('project_id')})")
+        return
+    if action == "keep-out-brands":
+        keep_out_brands(cfg)
         return
     if action in ("dry", "push"):
         woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
