@@ -150,6 +150,7 @@ tags:
     Cosplay: "cosplay|costume|mask|wig|prop|lenses|bodysuit|zentai"
   # One spelling per character, so filters don't split (short first names that could mean anyone).
   rename:
+    Steve Rogers: Captain America        # owner, Dec 7: Steve Rogers products use the Captain America tag
     Dustin: Dustin Henderson
     Mike: Mike Wheeler
     Lucas: Lucas Sinclair
