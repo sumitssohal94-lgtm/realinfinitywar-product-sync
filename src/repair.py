@@ -47,7 +47,8 @@ def store_products(woo, spec):
     if spec.startswith("since:"):
         day, out, page = spec.split(":", 1)[1].strip(), [], 1
         while page <= 30:
-            batch = woo._req("GET", "products", params={"after": f"{day}T00:00:00", "per_page": 100, "page": page,
+            after = day if "T" in day else f"{day}T00:00:00"          # since:2026-12-06 or since:2026-12-06T18:00:00
+            batch = woo._req("GET", "products", params={"after": after, "per_page": 100, "page": page,
                                                         "status": "publish"})
             out += batch
             if len(batch) < 100:
