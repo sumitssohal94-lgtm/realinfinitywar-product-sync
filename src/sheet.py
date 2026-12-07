@@ -296,13 +296,22 @@ class Sheet:
                 gone.append({"Event": "OUT OF STOCK", "Product ID": pid, "Title": str(get(r, "Title")).lstrip("'")})
                 remove.append(n)
         if done:
-            self._append(self._tab("Done", DONE), done)
+            tab = self._tab("Done", DONE)
+            # a run stopped between copying and removing must not copy the same rows twice
+            have = {(r[6].lstrip("'"), r[2]) for r in tab.get_all_values()[1:] if len(r) > 6}
+            done = [d for d in done if (d[6].lstrip("'"), d[2]) not in have]
+            if done:
+                self._append(tab, done)
         self.add_history(gone)
         self.remove_review_rows(remove)
         return len(done), len(gone)
 
     def remove_review_rows(self, numbers):
         if numbers:
+            # Google won't delete every row under the header: when all of them go, add a blank one first.
+            ws = self.review
+            if len(set(numbers)) >= ws.row_count - (ws.frozen_row_count or 1):
+                ws.add_rows(1)
             self.book.batch_update({"requests": [
                 {"deleteDimension": {"range": {"sheetId": self.review.id, "dimension": "ROWS",
                                                 "startIndex": n - 1, "endIndex": n}}}
