@@ -202,6 +202,19 @@ themes:
     strict: true
     search: kpop demon hunters
     keywords: [demon hunter, huntrix, huntr/x, huntr x, saja, rumi, mira, zoey, jinu, derpy, sussie, gwi-ma, kpop demon, k-pop demon]
+  superman:
+    # Owner, Dec 8: Superman underwear. AliExpress hides "Superman" in listing titles, so the photos
+    # decide: a product must clearly show Superman or his S shield.
+    name: Superman
+    tag: Superman
+    search: superman
+    characters:
+      - Superman / Clark Kent / Kal-El
+      - the Superman "S" shield logo
+      - Supergirl, Superboy, Krypto
+    strict: true
+    exclusive: false
+    keywords: [superman, super man, man of steel, clark kent, kal-el, supergirl, superboy, krypto, s shield]
   spiderman:
     name: Spider-Man
     tag: Spider-Man
