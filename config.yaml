@@ -202,6 +202,21 @@ themes:
     strict: true
     search: kpop demon hunters
     keywords: [demon hunter, huntrix, huntr/x, huntr x, saja, rumi, mira, zoey, jinu, derpy, sussie, gwi-ma, kpop demon, k-pop demon]
+  starwars:
+    # Owner, Dec 10. Famous characters with films, series or comics of their own get their own tag
+    # (Darth Vader, Luke Skywalker, Yoda, The Mandalorian, Grogu, Boba Fett, Obi-Wan Kenobi, Ahsoka...);
+    # the rest (Stormtroopers, droids, ships) get only the Star Wars tag.
+    name: Star Wars
+    tag: Star Wars
+    search: star wars
+    characters:
+      - Jedi and Sith: Darth Vader, Luke Skywalker, Yoda, Obi-Wan Kenobi, Ahsoka Tano, Kylo Ren, Darth Maul, Emperor Palpatine
+      - The Mandalorian (Din Djarin), Grogu / Baby Yoda, Boba Fett
+      - Han Solo, Princess Leia, Chewbacca, R2-D2, C-3PO, BB-8
+      - Stormtroopers, clone troopers, Imperial and Rebel symbols, the Death Star, Millennium Falcon, X-wing, TIE fighter, lightsabers
+    strict: true
+    exclusive: false
+    keywords: [star wars, starwars, star-wars, s-star w-wars, darth vader, vader, yoda, grogu, baby yoda, mandalorian, mando, boba fett, stormtrooper, storm trooper, skywalker, leia, han solo, chewbacca, r2-d2, r2d2, c-3po, c3po, bb-8, kylo ren, obi-wan, kenobi, ahsoka, darth maul, palpatine, clone trooper, death star, millennium falcon, x-wing, tie fighter, jedi, sith, lightsaber]
   superman:
     # Owner, Dec 8: Superman underwear. AliExpress hides "Superman" in listing titles, so the photos
     # decide: a product must clearly show Superman or his S shield.
