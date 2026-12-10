@@ -1019,3 +1019,10 @@ def test_branded_products_stay_out_of_google():
     p = {"id": 1, "status": "publish", "images": [{"src": "x.jpg"}], "meta_data": [{"key": "_riw_google_feed", "value": "no"}]}
     items, skipped = build_items(CFG, [(p, [])], {})
     assert not items and skipped[0][1].startswith("another company's brand")
+
+
+def test_theme_settings_are_plain_text():
+    # A list line with a colon ("Jedi and Sith: Vader") turns into a mapping in YAML and broke a whole search.
+    for key, theme in CFG["themes"].items():
+        for field in ("characters", "keywords", "also_allowed", "also_search"):
+            assert all(isinstance(v, str) for v in theme.get(field) or []), (key, field)
