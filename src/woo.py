@@ -53,7 +53,7 @@ class Woo:
             except requests.Timeout:
                 if not retry or attempt == 2:
                     raise
-                time.sleep(3)
+                time.sleep(30 * (attempt + 1))      # a slow store usually recovers within a minute or two
                 attempt += 1
                 continue
             if r.status_code == 401 and not self.query_auth:
