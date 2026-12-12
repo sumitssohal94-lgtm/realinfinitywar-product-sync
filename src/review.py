@@ -247,6 +247,8 @@ def review(cfg, sheet, woo, api_key, again=False):
     moved, gone = sheet.move_finished()          # Review keeps only rows that need a decision
     if moved or gone:
         print(f"[tidy] {moved} finished rows moved to the Done tab, {gone} out-of-stock rows removed")
+    from .dedupe import note_review
+    note_review(sheet)                           # rows the owner ticked Reject leave Review and are remembered
     todo = []
     all_rows = sheet.rows()
     print(f"{len(all_rows)} rows in Review; statuses: "
