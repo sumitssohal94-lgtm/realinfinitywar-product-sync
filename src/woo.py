@@ -1,6 +1,12 @@
 """WooCommerce REST API client."""
+import socket
 import threading
 import time
+
+import urllib3.util.connection as _conn
+
+# GitHub's servers have no IPv6 route; the store now also has IPv6 addresses, so connect over IPv4 only.
+_conn.allowed_gai_family = lambda: socket.AF_INET
 from collections import Counter
 
 import requests
