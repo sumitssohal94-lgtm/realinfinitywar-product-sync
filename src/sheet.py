@@ -208,6 +208,12 @@ class Sheet:
                             "fields": "userEnteredFormat.wrapStrategy,userEnteredFormat.verticalAlignment"}},
         ]})
 
+    def _room_to_delete(self, count):
+        """Google won't delete every row under the header: when all of them go, add a blank one first."""
+        ws = self.review
+        if count >= ws.row_count - (ws.frozen_row_count or 1):
+            ws.add_rows(1)
+
     def take_rejected(self):
         """The rows you ticked Reject on. They are removed from Review and returned, so the
         caller can note them in History. A row with both boxes ticked is left for you to fix,
@@ -223,6 +229,7 @@ class Sheet:
         for n in unclear:
             self.set(n, {"Status": "CHECK: Approve and Reject are both ticked. Untick one."})
         if taken:
+            self._room_to_delete(len(taken))
             self.book.batch_update({"requests": [
                 {"deleteDimension": {"range": {"sheetId": self.review.id, "dimension": "ROWS",
                                                 "startIndex": n - 1, "endIndex": n}}}
@@ -308,10 +315,7 @@ class Sheet:
 
     def remove_review_rows(self, numbers):
         if numbers:
-            # Google won't delete every row under the header: when all of them go, add a blank one first.
-            ws = self.review
-            if len(set(numbers)) >= ws.row_count - (ws.frozen_row_count or 1):
-                ws.add_rows(1)
+            self._room_to_delete(len(set(numbers)))
             self.book.batch_update({"requests": [
                 {"deleteDimension": {"range": {"sheetId": self.review.id, "dimension": "ROWS",
                                                 "startIndex": n - 1, "endIndex": n}}}
