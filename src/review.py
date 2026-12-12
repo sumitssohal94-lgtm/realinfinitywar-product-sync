@@ -18,8 +18,8 @@ from collections import Counter
 from datetime import datetime, timezone
 
 from . import ai
-from .catalog import (Catalog, canonical_tags, match_categories, restrict_tags, show_tags_only, split_categories,
-                      split_tags, tag_key)
+from .catalog import (Catalog, canonical_tags, match_categories, restrict_tags, show_tags_only, shows_on,
+                      split_categories, split_tags, tag_key)
 from .util import env, load_config, sheet_text, to_float
 
 DONE = ("UPLOADED", "UPLOADING", "ALREADY IN STORE", "OUT OF STOCK", "DROPPED")
@@ -170,7 +170,11 @@ def apply_fixes(cfg, row, data, fixes, catalog, theme):
     spelled = {tag_key(t): t for t in canonical_tags(tags, catalog.tags, 50)}
     remove = {tag_key(t) for t in fixes.get("remove_tags") or []
               if spelled.get(tag_key(t), "").lower() == str(t).strip().lower()}
+    # a several-show theme (Anime): the show the product is from keeps its tag, whatever the AI says
+    shows = shows_on(theme, " ".join(str(x) for x in (title, row.get("Title"), row.get("Design"), row.get("Keyword"))))
+    remove -= {tag_key(s) for s in shows}
     new = [t for t in tags if tag_key(t) not in remove] + add
+    new += [s for s in shows if tag_key(s) not in {tag_key(x) for x in new}]
     paths = match_categories(split_categories(cells.get("Category") or row.get("Category")), catalog.all_paths, 10)
     new = canonical_tags(show_tags_only(cfg, restrict_tags(cfg, new, paths, cells.get("Title") or row["Title"]),
                                         data.get("theme"), catalog.tags), catalog.tags,
@@ -224,6 +228,62 @@ def mix_note(rows):
     return f"{n} of {total} are {leaf} ({n / total:.0%})" if n / total > 0.4 else ""
 
 
+def retag(cfg, sheet, all_rows, catalog):
+    """Rows of a several-show theme (Anime) waiting for a decision: each keeps its show's tag, spelled
+    one way. Free (no AI); undoes an earlier review that dropped show tags. Prints one line per row
+    and the rows per show for the brief."""
+    themes = {t["name"].lower(): t for t in (cfg.get("themes") or {}).values() if t.get("shows")}
+    updates, per_show = {}, Counter()
+    for n, row in all_rows:
+        status = row["Status"].strip().upper()
+        if not row.get("Data") or status.startswith(DONE) or row["Reject"].upper() == "TRUE":
+            continue
+        try:
+            data = json.loads(row["Data"])
+        except ValueError:
+            continue
+        theme = themes.get(str(data.get("theme") or "").lower())
+        if not theme:
+            continue
+        tags = split_tags(row.get("Tags"))
+        text = " ".join(str(row.get(c) or "") for c in ("Title", "Design", "Keyword", "SEO title"))
+        shows = shows_on(theme, text)
+        if not shows and not any(tag_key(t) in {tag_key(s) for s in theme["shows"]} for t in tags):
+            first = row["Status"].split(":", 1)[1].split(")")[0].split(",") if ":" in row["Status"] else []
+            shows = [s for s in theme["shows"] if tag_key(s) in {tag_key(t) for t in first}]
+        new = show_tags_only(cfg, tags + [s for s in shows if tag_key(s) not in {tag_key(t) for t in tags}],
+                             data.get("theme"), catalog.tags)
+        on = [s for s in theme["shows"] if tag_key(s) in {tag_key(t) for t in new}]
+        per_show[" + ".join(on) or "no show"] += 1
+        if new != tags:
+            back = [t for t in new if tag_key(t) not in {tag_key(x) for x in tags}]
+            why = row.get("Why") or ""
+            if "Fixed:" in why:                # the earlier "Fixed: tags -One Piece" no longer holds
+                head, fixed = why.rsplit("Fixed:", 1)
+                notes = []
+                for note in fixed.strip().rstrip(".").split(";"):
+                    note = note.strip()
+                    if note.startswith("tags "):
+                        items = [i.strip() for i in note[5:].split(",")
+                                 if i.strip() and i.strip().lstrip("+-").lower() not in {b.lower() for b in back}]
+                        note = "tags " + ", ".join(items) if items else ""
+                    if note:
+                        notes.append(note)
+                why = head.rstrip() + (" Fixed: " + "; ".join(notes) + "." if notes else "")
+            updates[n] = {"Tags": sheet_text(", ".join(new)), "Why": sheet_text(why)}
+        call = row.get("Claude's call") or "-"
+        print(f"  row {n} | {call} | {', '.join(on) or 'NO SHOW'} | "
+              f"{row['Status'][:40]} | {row.get('Category', '').replace(chr(10), ' / ')[:60]} | "
+              f"${row.get('Price')} {row.get('Margin')} | risk {row.get('Brand risk')} | {row['Title'][:80]} | "
+              f"{(updates.get(n, {}).get('Why') or row.get('Why') or '')[:300]}")
+    if updates:
+        sheet.set_many(updates)
+    if per_show:
+        print(f"[retag] {len(updates)} rows got their show tag back or respelled. Rows per show: "
+              + ", ".join(f"{k} {v}" for k, v in per_show.most_common()))
+    return per_show
+
+
 def review(cfg, sheet, woo, api_key, again=False):
     from .scout import current_theme
     catalog = Catalog(woo.categories(), woo.tags(), cfg)
@@ -250,6 +310,8 @@ def review(cfg, sheet, woo, api_key, again=False):
     from .dedupe import note_review
     note_review(sheet)                           # rows the owner ticked Reject leave Review and are remembered
     todo = []
+    all_rows = sheet.rows()
+    retag(cfg, sheet, all_rows, catalog)
     all_rows = sheet.rows()
     print(f"{len(all_rows)} rows in Review; statuses: "
           + str(Counter(r["Status"].split(":")[0].split(" (")[0][:20] for _, r in all_rows).most_common(8))

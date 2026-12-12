@@ -211,7 +211,12 @@ def show_tags_only(cfg, names, theme_name, known=None):
         words += [w.strip() for w in re.split(r"[/(),]", str(c)) if w.strip()]
     renamed = [v for k, v in ((cfg.get("tags") or {}).get("rename") or {}).items()]
     keys = {tag_key(w) for w in words + renamed} - {tag_key(t["tag"])} - shows
-    out = [n for n in names if tag_key(n) not in keys]
+    spell = {tag_key(s): s for s in (t.get("shows") or {})}     # one spelling per show: 'Spy X Family' -> 'Spy x Family'
+    out, seen = [], set()
+    for n in names:
+        if tag_key(n) not in keys and tag_key(n) not in seen:
+            seen.add(tag_key(n))
+            out.append(spell.get(tag_key(n), n))
     return out if any(tag_key(n) == tag_key(t["tag"]) for n in out) else out + [t["tag"]]
 
 

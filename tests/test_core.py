@@ -1039,3 +1039,36 @@ def test_anime_products_get_anime_and_their_show_tag_only():
     assert shows_on(anime, "Plain black hoodie") == []
     # Themes without shows behave as before.
     assert show_tags_only(CFG, ["Eleven", "Stranger Things"], "Stranger Things", known=["Stranger Things"]) == ["Stranger Things"]
+
+
+def test_review_keeps_an_anime_products_show_tag():
+    # Dec 12: the review asked to drop not-yet-approved show tags ("tags -Solo Leveling") on anime rows.
+    from src.review import apply_fixes, retag
+    cat = Catalog(CATS, TAGS, CFG)
+    anime = CFG["themes"]["anime"]
+    row = {"Title": "Sung Jinwoo Poster, Shadow Monarch Wall Art", "Design": "", "Keyword": "",
+           "Category": "", "Tags": "Solo Leveling, Anime"}
+    cells, notes = apply_fixes(CFG, row, {"theme": "Anime"}, {"remove_tags": ["Solo Leveling", "Anime"]}, cat, anime)
+    assert "Tags" not in cells and not notes
+
+    class FakeSheet:
+        def __init__(self):
+            self.updates = {}
+
+        def set_many(self, updates):
+            self.updates.update(updates)
+
+    base = {"Data": json.dumps({"theme": "Anime"}), "Reject": "FALSE", "Category": "", "Design": "",
+            "Keyword": "", "SEO title": "", "Price": "19.99", "Margin": "60%", "Brand risk": "low"}
+    rows = [(2, {**base, "Status": "NEW (new tags: Solo Leveling, Anime)", "Title": "Sung Jinwoo Poster",
+                 "Tags": "Anime", "Why": "Approve once you OK the new tags. Good poster. Fixed: tags -Solo Leveling."}),
+            (3, {**base, "Status": "NEW (new tags: Spy X Family, Anime)", "Title": "Forger Family Tee",
+                 "Tags": "Spy X Family, Anime", "Why": "Good tee."}),
+            (4, {**base, "Status": "NEW (new tags: One Piece, Anime)", "Title": "Luffy Keychain",
+                 "Tags": "One Piece, Anime", "Why": "Fine."})]
+    sheet = FakeSheet()
+    per_show = retag(CFG, sheet, rows, cat)
+    assert sheet.updates[2] == {"Tags": "Anime, Solo Leveling", "Why": "Approve once you OK the new tags. Good poster."}
+    assert sheet.updates[3]["Tags"] == "Spy x Family, Anime"
+    assert 4 not in sheet.updates
+    assert per_show == {"Solo Leveling": 1, "Spy x Family": 1, "One Piece": 1}
