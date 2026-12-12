@@ -211,7 +211,7 @@ class Sheet:
     def _room_to_delete(self, count):
         """Google won't delete every row under the header: when all of them go, add a blank one first."""
         ws = self.review
-        if count >= ws.row_count - (ws.frozen_row_count or 1):
+        if count >= ws.row_count - (getattr(ws, "frozen_row_count", 1) or 1):
             ws.add_rows(1)
 
     def take_rejected(self):
