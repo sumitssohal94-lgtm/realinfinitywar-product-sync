@@ -280,3 +280,35 @@ themes:
     keywords: [stranger things, eleven, hellfire, demogorgon, vecna, upside down, hawkins, dustin, eddie munson,
                mind flayer, scoops ahoy, starcourt, hopper]
     also_allowed: [mike, lucas, will, max, steve, robin, joyce, nancy, jonathan, eddie, demodog, d&d]
+  anime:
+    # Owner, Dec 11: anime merch for teens. Seven shows in one search, each paired with every store
+    # category. Tags: Anime plus the show's own tag only (its characters exist only inside their show,
+    # owner's rule of Dec 5), so no Gojo, Luffy or Anya tags.
+    name: Anime
+    tag: Anime
+    character_tags: false
+    strict: true
+    exclusive: false
+    search: jujutsu kaisen
+    also_search: [demon slayer, one piece anime, chainsaw man, solo leveling, spy x family, frieren]
+    # Show tag -> words that prove a product is from that show (title, photos or the AI's evidence).
+    shows:
+      Jujutsu Kaisen: [jujutsu, jjk, gojo, sukuna, itadori, fushiguro, nobara, kugisaki, nanami kento, okkotsu, geto suguru]
+      Demon Slayer: [demon slayer, kimetsu, tanjiro, nezuko, zenitsu, inosuke, rengoku, tomioka, shinobu, muzan, akaza, hashira]
+      One Piece: [one piece, luffy, roronoa, zoro, sanji, usopp, nico robin, jinbe, portgas, shanks, straw hat pirates, trafalgar law, gear 5]
+      Chainsaw Man: [chainsaw man, chainsawman, denji, pochita, makima, hayakawa, kobeni]
+      Solo Leveling: [solo leveling, jinwoo, jin-woo, jin woo, igris, cha hae-in]
+      Spy x Family: [spy x family, spy family, spyxfamily, spy×family, anya forger, loid forger, yor forger, bond forger]
+      Frieren: [frieren, himmel]
+    characters:
+      - "Jujutsu Kaisen (Gojo Satoru, Yuji Itadori, Megumi Fushiguro, Nobara Kugisaki, Sukuna, Nanami Kento, Toji Fushiguro, Yuta Okkotsu, Suguru Geto)"
+      - "Demon Slayer (Tanjiro Kamado, Nezuko Kamado, Zenitsu, Inosuke, Rengoku, Giyu Tomioka, Shinobu, the Hashira, Muzan, Akaza)"
+      - "One Piece (Monkey D. Luffy, Roronoa Zoro, Sanji, Nami, Usopp, Chopper, Nico Robin, Franky, Brook, Jinbe, Ace, Shanks, Trafalgar Law, the Straw Hat Jolly Roger)"
+      - "Chainsaw Man (Denji, Pochita, Power, Makima, Aki Hayakawa, Kobeni, Reze)"
+      - "Solo Leveling (Sung Jinwoo, Igris, Beru, Cha Hae-In)"
+      - "Spy x Family (Anya Forger, Loid Forger, Yor Forger, Bond Forger)"
+      - "Frieren (Frieren, Fern, Stark, Himmel)"
+      - the name or logo of any of these seven shows
+    drop_tags: [Gojo, Satoru Gojo, Sukuna, Yuji Itadori, Itadori Yuji, Tanjiro, Kamado Tanjiro, Nezuko, Kamado Nezuko, Hashira, Luffy,
+                Monkey D. Luffy, Zoro, Straw Hat Pirates, Denji, Pochita, Makima, Sung Jinwoo, Anya, Frieren Beyond Journey's End,
+                Kimetsu no Yaiba, JJK, Shonen, Manga, Japanese Anime, Otaku]

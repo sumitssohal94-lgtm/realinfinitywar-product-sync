@@ -12,7 +12,7 @@ from . import variants as options_
 from .aliexpress import (AliExpress, parse_freight, parse_product, parse_search,
                          pick_shipping, select_skus)
 from .auth import ensure_token
-from .catalog import restrict_tags, show_tags_only, tag_key, Catalog, term_name
+from .catalog import restrict_tags, show_tags_only, tag_key, Catalog, term_name, shows_on
 from .dedupe import PER_FIND, Memory, history_line, row_code
 from .ids import product_code
 from .pricing import margin, price_for
@@ -288,6 +288,8 @@ def _evaluate_design(cfg, p, pid, design, skus, ship, rating, orders, whiteliste
         char = theme.get("character_tag")
         shown = " ".join(vision.get("raw_characters") or vision.get("characters") or []).lower()
         extra = [char] if char and char.split()[-1].lower() in shown else []
+        if theme.get("shows"):
+            extra += shows_on(theme, " ".join([p["title"], vision.get("theme_evidence", ""), shown]))
         vision["tags"] = show_tags_only(cfg, list(dict.fromkeys(vision["tags"] + [theme["tag"]] + extra)), theme["name"], catalog.tags)
     vision["tags"] = restrict_tags(cfg, vision["tags"], vision["categories"], p["title"])
     known_tags = {tag_key(t) for t in catalog.tags}

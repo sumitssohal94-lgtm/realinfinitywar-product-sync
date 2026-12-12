@@ -11,7 +11,14 @@ DEBUG_DIR = ROOT / "debug"
 
 def load_config():
     with open(ROOT / "config.yaml", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        cfg = yaml.safe_load(f)
+    # A theme made of several shows (Anime): every show's words count as theme keywords.
+    for theme in (cfg.get("themes") or {}).values():
+        shows = theme.get("shows") or {}
+        if shows:
+            words = list(theme.get("keywords") or []) + [w for ws in shows.values() for w in (ws or [])]
+            theme["keywords"] = list(dict.fromkeys(w.lower() for w in words))
+    return cfg
 
 
 def env(name, required=True, default=None):

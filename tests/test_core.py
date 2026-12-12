@@ -1026,3 +1026,16 @@ def test_theme_settings_are_plain_text():
     for key, theme in CFG["themes"].items():
         for field in ("characters", "keywords", "also_allowed", "also_search"):
             assert all(isinstance(v, str) for v in theme.get(field) or []), (key, field)
+
+
+def test_anime_products_get_anime_and_their_show_tag_only():
+    # Owner, Dec 11: anime merch is tagged Anime plus its show; characters exist only inside their show (Dec 5 rule).
+    from src.catalog import show_tags_only, shows_on
+    anime = CFG["themes"]["anime"]
+    assert {"gojo", "luffy", "anya forger"} <= set(anime["keywords"])
+    tags = show_tags_only(CFG, ["Gojo Satoru", "Jujutsu Kaisen", "JJK", "Halloween", "Anime"], "Anime", known=["Halloween"])
+    assert tags == ["Jujutsu Kaisen", "Halloween", "Anime"]
+    assert shows_on(anime, "Tanjiro and Luffy keychain") == ["Demon Slayer", "One Piece"]
+    assert shows_on(anime, "Plain black hoodie") == []
+    # Themes without shows behave as before.
+    assert show_tags_only(CFG, ["Eleven", "Stranger Things"], "Stranger Things", known=["Stranger Things"]) == ["Stranger Things"]

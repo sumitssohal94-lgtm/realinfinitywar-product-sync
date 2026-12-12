@@ -202,13 +202,21 @@ def show_tags_only(cfg, names, theme_name, known=None):
     t = themes.get((theme_name or "").lower())
     if not t or t.get("character_tags", True):
         return names
+    shows = {tag_key(s) for s in (t.get("shows") or {})}     # Anime: each show keeps its own tag
     if known is not None:
-        ok = {tag_key(k) for k in known} | {tag_key(a) for a in (cfg.get("tags") or {}).get("approved_new") or []}
+        ok = {tag_key(k) for k in known} | {tag_key(a) for a in (cfg.get("tags") or {}).get("approved_new") or []} | shows
         names = [n for n in names if tag_key(n) in ok or tag_key(n) == tag_key(t["tag"])]
     words = list(t.get("keywords") or []) + list(t.get("also_allowed") or []) + list(t.get("drop_tags") or [])
     for c in t.get("characters") or []:
         words += [w.strip() for w in re.split(r"[/(),]", str(c)) if w.strip()]
     renamed = [v for k, v in ((cfg.get("tags") or {}).get("rename") or {}).items()]
-    keys = {tag_key(w) for w in words + renamed} - {tag_key(t["tag"])}
+    keys = {tag_key(w) for w in words + renamed} - {tag_key(t["tag"])} - shows
     out = [n for n in names if tag_key(n) not in keys]
     return out if any(tag_key(n) == tag_key(t["tag"]) for n in out) else out + [t["tag"]]
+
+
+def shows_on(theme, text):
+    """The shows of a several-show theme (Anime) whose words are in the text: its tags for the product."""
+    text = (text or "").lower()
+    return [name for name, words in ((theme or {}).get("shows") or {}).items()
+            if any(w.lower() in text for w in [name] + list(words or []))]
