@@ -141,7 +141,7 @@ tags:
   # Tags your store already has are reused in the store's own spelling.
   max: 10
   always: []                 # tags added to every product
-  approved_new: [Invisible Woman, Sam Wilson, Spider-Verse, Spider-Man 2099, Spider-Man Noir, Carnage, Doctor Octopus, Electro, Rhino, Sinister Six, "Venom: Let There Be Carnage", "Spider-Man: Brand New Day", "Marvel's Spider-Man", No Way Home, Amazing Spider-Man, Minions, Stranger Things]   # new tags you have agreed to
+  approved_new: [Invisible Woman, Sam Wilson, Spider-Verse, Spider-Man 2099, Spider-Man Noir, Carnage, Doctor Octopus, Electro, Rhino, Sinister Six, "Venom: Let There Be Carnage", "Spider-Man: Brand New Day", "Marvel's Spider-Man", No Way Home, Amazing Spider-Man, Minions, Stranger Things, Star Wars, Darth Vader, Luke Skywalker, Yoda, The Mandalorian, Grogu, Boba Fett, Obi-Wan Kenobi, Ahsoka Tano, Princess Leia, Han Solo, Anakin Skywalker, Darth Maul, Emperor Palpatine, Kylo Ren, Rey, Cal Kestis, Christmas, Mister Fantastic]   # new tags you have agreed to
   # Never used as tags. Product type is the category's job, so a tag for
   # it would only create a second page competing with the category page.
   # Tags that only belong on some kinds of product: the tag stays only when the product's
@@ -151,6 +151,11 @@ tags:
   # One spelling per character, so filters don't split (short first names that could mean anyone).
   rename:
     Steve Rogers: Captain America        # owner, Dec 7: Steve Rogers products use the Captain America tag
+    Baby Yoda: Grogu                     # owner, Dec 11: one spelling per Star Wars character
+    Darth Sidious: Emperor Palpatine
+    Solo: Han Solo
+    Ahsoka: Ahsoka Tano
+    Mr. Fantastic: Mister Fantastic
     Dustin: Dustin Henderson
     Mike: Mike Wheeler
     Lucas: Lucas Sinclair
@@ -159,7 +164,7 @@ tags:
     Max: Max Mayfield
     Steve: Steve Harrington
     Eddie: Eddie Munson
-  never: [Collectible, T-Shirt, Hoodie, Keychain, Poster, Wall Art, Action Figure, Mask, Black, Vintage, Stress Relief, "Captain America: The First Avenger", Collectible Figure, Birthday, Limited Edition, Cold Colour Change, Waterproof, Desktop Decor, Retro Comics, Gamerverse, "Avengers: Infinity War", Avengers Infinity War, Let There Be Carnage]
+  never: [Collectible, T-Shirt, Hoodie, Keychain, Poster, Wall Art, Action Figure, Mask, Black, Vintage, Stress Relief, "Captain America: The First Avenger", Collectible Figure, Birthday, Limited Edition, Cold Colour Change, Waterproof, Desktop Decor, Retro Comics, Gamerverse, "Avengers: Infinity War", Avengers Infinity War, Let There Be Carnage, Stormtrooper, Chewbacca, R2-D2, C-3PO, BB-8, General Grievous, Jedi, Rogue One, "Star Wars: The Clone Wars", Revenge of the Sith, Special Edition, Force Link, Desktop Decoration, Trading Cards, Collectibles, Star Wars Unlimited]
 
 ai:
   # Paid from the Claude API credit that comes with the Max plan.
