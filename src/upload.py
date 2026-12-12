@@ -287,7 +287,9 @@ def upload_row(cfg, ae, woo, catalog, row, memory=None):
         tag_ids=woo.tag_ids(row_tags(cfg, data, row, catalog, paths, seo["title"])), seo_plugin=woo.seo_plugin(),
         rename_images=renamed != first_image and image_ok(renamed), google=google_fields(cfg, paths),
     )
-    if OTHER_BRAND.search(f'{row.get("Why", "")} {row.get("Title", "")}'):
+    themes = {t["name"].lower(): t for t in (cfg.get("themes") or {}).values()}
+    store_only = themes.get(str(data.get("theme") or "").lower(), {}).get("google_feed") is False
+    if store_only or OTHER_BRAND.search(f'{row.get("Why", "")} {row.get("Title", "")}'):
         payload["meta_data"].append({"key": FEED_FLAG, "value": "no"})   # sold in the store, not sent to Google
     product = woo.create_product(payload)
     if variations:
