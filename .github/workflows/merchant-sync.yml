@@ -5,13 +5,16 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "whoami, register, setup, dry (build and show, send nothing), push, status, keep-out-brands (mark branded products he approved so they stay out of Google)"
+        description: "whoami, register, setup, dry (build and show, send nothing), push, status, keep-out-brands (mark branded products he approved so they stay out of Google), drop (take the ids below out of Google)"
         type: choice
-        options: ["dry", "push", "status", "whoami", "register", "setup", "keep-out-brands"]
+        options: ["dry", "push", "status", "whoami", "register", "setup", "keep-out-brands", "drop"]
         default: "dry"
       limit:
         description: "Only the first N products (0 = all). A limited push removes nothing."
         default: "0"
+      ids:
+        description: "For drop: store product ids, and <data source>/<offer id> for old-feed leftovers"
+        default: ""
 concurrency:
   group: merchant
   cancel-in-progress: false
@@ -30,6 +33,7 @@ jobs:
         env:
           MERCHANT_ACTION: ${{ inputs.action || 'push' }}
           MERCHANT_LIMIT: ${{ inputs.limit || '0' }}
+          MERCHANT_IDS: ${{ inputs.ids }}
           WC_URL: ${{ vars.WC_URL }}
           WC_KEY: ${{ secrets.WC_KEY }}
           WC_SECRET: ${{ secrets.WC_SECRET }}

@@ -362,6 +362,23 @@ class Merchant:
                                              ",".join(issue.applicable_countries), attrs.title[:70], attrs.image_link))
         return total, shown, issues.most_common(limit)
 
+    def drop(self, store_ids, old):
+        """Delete from Merchant Center every item of these store products (any variant) and these
+        <data source>/<offer id> leftovers of the old feed plugin."""
+        gone = []
+        for product in self.products.list_products(request=self.mp.ListProductsRequest(parent=self.account, page_size=1000)):
+            src = product.data_source.split("/")[-1]
+            base = product.offer_id.split("_")[0]
+            if base not in store_ids and f"{src}/{product.offer_id}" not in old:
+                continue
+            name = f"{self.account}/productInputs/{product.name.split('/')[-1]}"
+            try:
+                self.inputs.delete_product_input(request=self.mp.DeleteProductInputRequest(name=name, data_source=product.data_source))
+                gone.append(f"{src}/{product.offer_id}")
+            except Exception as e:
+                print(f"Could not remove {src}/{product.offer_id}: {str(e)[:200]}")
+        return gone
+
 
 def keep_out_brands(cfg):
     """Owner, Dec 6: the Funko, POP MART and other branded products he approved stay in the store but
@@ -423,6 +440,19 @@ def main():
         print(m.register(env("DEVELOPER_EMAIL", required=False, default="realinfinitywar@gmail.com")))
     elif action == "setup":
         print(f"Data source: {m.source(create=True)}")
+    elif action == "drop":
+        # Owner, Dec 13: Google items that can't be fixed leave Google; the products stay in the store.
+        ids = [x.strip() for x in env("MERCHANT_IDS", required=False, default="").replace(",", " ").split() if x.strip()]
+        store_ids = {x for x in ids if x.isdigit()}
+        old = {x for x in ids if "/" in x}
+        if store_ids:
+            from .upload import FEED_FLAG
+            woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
+            woo._req("POST", "products/batch", json_body={"update": [
+                {"id": int(i), "meta_data": [{"key": FEED_FLAG, "value": "no"}]} for i in sorted(store_ids)]})
+            print(f"[merchant] Kept out of Google from now on: {len(store_ids)} store products: {', '.join(sorted(store_ids))}")
+        gone = m.drop(store_ids, old)
+        print(f"[merchant] Removed {len(gone)} items from Merchant Center: {', '.join(gone)}")
     elif action == "status":
         total, shown, issues = m.problems()
         print(f"Merchant Center holds {total} items; approved by country: {dict(shown)}")
