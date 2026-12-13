@@ -347,6 +347,7 @@ class Merchant:
         """The most common item issues Google reports right now."""
         from collections import Counter
         issues, total, shown = Counter(), 0, Counter()
+        self.disapproved = []
         for product in self.products.list_products(request=self.mp.ListProductsRequest(parent=self.account, page_size=1000)):
             total += 1
             status = product.product_status
@@ -355,6 +356,10 @@ class Merchant:
                     shown[c] += 1
             for issue in status.item_level_issues:
                 issues[f"{issue.severity.name}: {issue.description} ({issue.attribute or '-'})"] += 1
+                if issue.severity.name == "DISAPPROVED":
+                    attrs = product.product_attributes
+                    self.disapproved.append((product.offer_id, product.data_source.split("/")[-1], issue.description,
+                                             ",".join(issue.applicable_countries), attrs.title[:70], attrs.image_link))
         return total, shown, issues.most_common(limit)
 
 
@@ -423,6 +428,9 @@ def main():
         print(f"Merchant Center holds {total} items; approved by country: {dict(shown)}")
         for text, n in issues:
             print(f"  {n:5d}  {text}")
+        print("Disapproved items (offer id | data source | issue | countries | title | main photo):")
+        for row in m.disapproved:
+            print("  " + " | ".join(str(x) for x in row))
     elif action == "push":
         source = m.source()
         errors = m.push(items, source)
