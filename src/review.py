@@ -292,12 +292,16 @@ def review(cfg, sheet, woo, api_key, again=False):
     from .rulebook import START
     texts = {r.strip() for _, r in rules}
     missing = [r for r in START if r[1].strip() not in texts and r[2].startswith("Claude")]
+    wanted = {}
     for t in (cfg.get("themes") or {}).values():
+        who = ", ".join(c for c in t["characters"] if "logo" not in c.lower())
+        wanted[t["name"]] = f"{t['name']} theme: {who}." + (" Nothing from another franchise may be on the product."
+                                                           if t.get("exclusive") else "")
         if not any(f"{t['name'].lower()} theme" in r.lower() for _, r in rules):
-            who = ", ".join(c for c in t["characters"] if "logo" not in c.lower())
-            missing.append(("Theme", f"{t['name']} theme: {who}." + (" Nothing from another franchise may be on the product."
-                                                                     if t.get("exclusive") else ""),
-                            "Owner (theme settings)", datetime.now(timezone.utc).strftime("%Y-%m-%d")))
+            missing.append(("Theme", wanted[t["name"]], "Owner (theme settings)",
+                            datetime.now(timezone.utc).strftime("%Y-%m-%d")))
+    if sheet.update_theme_rules(wanted):
+        rules = sheet.rules()
     if missing:
         sheet.add_rules(missing)
         rules += [(a, r) for a, r, _, _ in missing]

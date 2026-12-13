@@ -419,6 +419,20 @@ class Sheet:
             values = ws.get_all_values()[1:]
         return [(r[0], r[1]) for r in values if len(r) > 1 and r[1].strip()]
 
+    def update_theme_rules(self, wanted):
+        """wanted: theme name -> rule text. A rule the theme settings wrote ('Owner (theme settings)')
+        follows the settings when they change (Dec 13: four shows added to Anime). Owner-written rules stay."""
+        ws = self.book.worksheet("Rules")
+        cells = []
+        for n, r in enumerate(ws.get_all_values()[1:], start=2):
+            if len(r) > 2 and r[2].strip() == "Owner (theme settings)":
+                for name, text in wanted.items():
+                    if r[1].startswith(f"{name} theme:") and r[1].strip() != text:
+                        cells.append({"range": f"B{n}", "values": [[text]]})
+        if cells:
+            ws.batch_update(cells)
+        return len(cells)
+
     def add_rules(self, rows):
         """Append rules (area, rule, why, added) to the Rules tab."""
         if rows:
@@ -540,6 +554,9 @@ class DrySheet:
 
     def add_rules(self, rows):
         pass
+
+    def update_theme_rules(self, wanted):
+        return 0
 
     def add_overrides(self, rows):
         print(f"(test run: {len(rows)} overrides would be recorded)")
