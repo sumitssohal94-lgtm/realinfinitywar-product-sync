@@ -223,5 +223,6 @@ def show_tags_only(cfg, names, theme_name, known=None):
 def shows_on(theme, text):
     """The shows of a several-show theme (Anime) whose words are in the text: its tags for the product."""
     text = (text or "").lower()
+    # whole words only: "Akatsuki" (Naruto) must not read as "Katsuki" (My Hero Academia)
     return [name for name, words in ((theme or {}).get("shows") or {}).items()
-            if any(w.lower() in text for w in [name] + list(words or []))]
+            if any(re.search(rf"(?<![a-z0-9]){re.escape(w.lower())}(?![a-z0-9])", text) for w in [name] + list(words or []))]

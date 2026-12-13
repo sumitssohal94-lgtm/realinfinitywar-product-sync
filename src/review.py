@@ -251,7 +251,12 @@ def retag(cfg, sheet, all_rows, catalog):
         if not shows and not any(tag_key(t) in {tag_key(s) for s in theme["shows"]} for t in tags):
             first = row["Status"].split(":", 1)[1].split(")")[0].split(",") if ":" in row["Status"] else []
             shows = [s for s in theme["shows"] if tag_key(s) in {tag_key(t) for t in first}]
-        new = show_tags_only(cfg, tags + [s for s in shows if tag_key(s) not in {tag_key(t) for t in tags}],
+        if shows:        # the shows the product names are its shows; another show's tag goes (Akatsuki is not Katsuki)
+            keys = {tag_key(s) for s in theme["shows"]} - {tag_key(s) for s in shows}
+            kept = [t for t in tags if tag_key(t) not in keys]
+        else:
+            kept = tags
+        new = show_tags_only(cfg, kept + [s for s in shows if tag_key(s) not in {tag_key(t) for t in kept}],
                              data.get("theme"), catalog.tags)
         on = [s for s in theme["shows"] if tag_key(s) in {tag_key(t) for t in new}]
         per_show[" + ".join(on) or "no show"] += 1

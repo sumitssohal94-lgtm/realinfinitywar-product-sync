@@ -1072,3 +1072,28 @@ def test_review_keeps_an_anime_products_show_tag():
     assert sheet.updates[3]["Tags"] == "Spy x Family, Anime"
     assert 4 not in sheet.updates
     assert per_show == {"Solo Leveling": 1, "Spy x Family": 1, "One Piece": 1}
+
+
+def test_show_words_match_whole_words_only():
+    from src.catalog import shows_on
+    anime = CFG["themes"]["anime"]
+    assert shows_on(anime, "Itachi Figure with Akatsuki Cloak") == ["Naruto"]
+    assert shows_on(anime, "Bakugo Katsuki Plush") == ["My Hero Academia"]
+
+
+def test_retag_drops_a_show_tag_the_product_does_not_name():
+    from src.review import retag
+    cat = Catalog(CATS, TAGS, CFG)
+
+    class FakeSheet:
+        updates = {}
+
+        def set_many(self, u):
+            self.updates.update(u)
+
+    row = {"Data": json.dumps({"theme": "Anime"}), "Reject": "FALSE", "Category": "", "Design": "", "Keyword": "",
+           "SEO title": "", "Price": "9.99", "Margin": "60%", "Brand risk": "low", "Status": "NEW",
+           "Title": "Itachi Figure with Akatsuki Cloak", "Tags": "Naruto, My Hero Academia, Anime", "Why": "ok"}
+    sheet = FakeSheet()
+    retag(CFG, sheet, [(5, row)], cat)
+    assert sheet.updates[5]["Tags"] == "Naruto, Anime"
