@@ -300,6 +300,11 @@ themes:
       Solo Leveling: [solo leveling, jinwoo, jin-woo, jin woo, igris, cha hae-in]
       Spy x Family: [spy x family, spy family, spyxfamily, spy×family, anya forger, loid forger, yor forger, bond forger]
       Frieren: [frieren, himmel]
+      # Owner, Dec 13: the big shows added
+      Naruto: [naruto, boruto, sasuke, kakashi, itachi, akatsuki, hokage, uzumaki, uchiha, jiraiya, gaara, hinata hyuga, konoha]
+      Dragon Ball: [dragon ball, dragonball, goku, vegeta, gohan, piccolo, frieza, trunks, majin buu, shenron, super saiyan, kame house]
+      Attack on Titan: [attack on titan, shingeki, eren yeager, eren jaeger, mikasa, levi ackerman, captain levi, armin arlert, survey corps, scout regiment]
+      My Hero Academia: [my hero academia, boku no hero, deku, izuku midoriya, bakugo, katsuki, todoroki, all might, ochaco, uraraka, u.a. high]
     characters:
       - "Jujutsu Kaisen (Gojo Satoru, Yuji Itadori, Megumi Fushiguro, Nobara Kugisaki, Sukuna, Nanami Kento, Toji Fushiguro, Yuta Okkotsu, Suguru Geto)"
       - "Demon Slayer (Tanjiro Kamado, Nezuko Kamado, Zenitsu, Inosuke, Rengoku, Giyu Tomioka, Shinobu, the Hashira, Muzan, Akaza)"
@@ -308,7 +313,12 @@ themes:
       - "Solo Leveling (Sung Jinwoo, Igris, Beru, Cha Hae-In)"
       - "Spy x Family (Anya Forger, Loid Forger, Yor Forger, Bond Forger)"
       - "Frieren (Frieren, Fern, Stark, Himmel)"
-      - the name or logo of any of these seven shows
+      - "Naruto (Naruto Uzumaki, Sasuke Uchiha, Kakashi, Itachi, Sakura Haruno, Hinata, Gaara, Jiraiya, the Akatsuki, Boruto)"
+      - "Dragon Ball (Goku, Vegeta, Gohan, Piccolo, Frieza, Trunks, Majin Buu, Shenron, Master Roshi)"
+      - "Attack on Titan (Eren Yeager, Mikasa Ackerman, Levi Ackerman, Armin Arlert, the Survey Corps)"
+      - "My Hero Academia (Izuku Midoriya / Deku, Katsuki Bakugo, Shoto Todoroki, All Might, Ochaco Uraraka)"
+      - the name or logo of any of these eleven shows
     drop_tags: [Gojo, Satoru Gojo, Sukuna, Yuji Itadori, Itadori Yuji, Tanjiro, Kamado Tanjiro, Nezuko, Kamado Nezuko, Hashira, Luffy,
                 Monkey D. Luffy, Zoro, Straw Hat Pirates, Denji, Pochita, Makima, Sung Jinwoo, Anya, Frieren Beyond Journey's End,
-                Kimetsu no Yaiba, JJK, Shonen, Manga, Japanese Anime, Otaku]
+                Kimetsu no Yaiba, JJK, Shonen, Manga, Japanese Anime, Otaku,
+                Goku, Son Goku, Vegeta, Naruto Uzumaki, Sasuke, Kakashi, Itachi, Akatsuki, Eren Yeager, Levi, Mikasa, Deku, Izuku Midoriya, Bakugo, All Might]
