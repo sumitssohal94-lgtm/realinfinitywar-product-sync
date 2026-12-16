@@ -141,7 +141,7 @@ tags:
   # Tags your store already has are reused in the store's own spelling.
   max: 10
   always: []                 # tags added to every product
-  approved_new: [Invisible Woman, Sam Wilson, Spider-Verse, Spider-Man 2099, Spider-Man Noir, Carnage, Doctor Octopus, Electro, Rhino, Sinister Six, "Venom: Let There Be Carnage", "Spider-Man: Brand New Day", "Marvel's Spider-Man", No Way Home, Amazing Spider-Man, Minions, Stranger Things, Star Wars, Darth Vader, Luke Skywalker, Yoda, The Mandalorian, Grogu, Boba Fett, Obi-Wan Kenobi, Ahsoka Tano, Princess Leia, Han Solo, Anakin Skywalker, Darth Maul, Emperor Palpatine, Kylo Ren, Rey, Cal Kestis, Christmas, Mister Fantastic, Anime, Jujutsu Kaisen, Demon Slayer, One Piece, Chainsaw Man, Solo Leveling, Spy x Family, Frieren]   # new tags you have agreed to
+  approved_new: [Invisible Woman, Sam Wilson, Spider-Verse, Spider-Man 2099, Spider-Man Noir, Carnage, Doctor Octopus, Electro, Rhino, Sinister Six, "Venom: Let There Be Carnage", "Spider-Man: Brand New Day", "Marvel's Spider-Man", No Way Home, Amazing Spider-Man, Minions, Stranger Things, Star Wars, Darth Vader, Luke Skywalker, Yoda, The Mandalorian, Grogu, Boba Fett, Obi-Wan Kenobi, Ahsoka Tano, Princess Leia, Han Solo, Anakin Skywalker, Darth Maul, Emperor Palpatine, Kylo Ren, Rey, Cal Kestis, Christmas, Mister Fantastic, Anime, Jujutsu Kaisen, Demon Slayer, One Piece, Chainsaw Man, Solo Leveling, Spy x Family, Frieren, Naruto, Dragon Ball, Attack on Titan, My Hero Academia]   # new tags you have agreed to
   # Never used as tags. Product type is the category's job, so a tag for
   # it would only create a second page competing with the category page.
   # Tags that only belong on some kinds of product: the tag stays only when the product's
