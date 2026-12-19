@@ -453,6 +453,19 @@ def main():
             print(f"[merchant] Kept out of Google from now on: {len(store_ids)} store products: {', '.join(sorted(store_ids))}")
         gone = m.drop(store_ids, old)
         print(f"[merchant] Removed {len(gone)} items from Merchant Center: {', '.join(gone)}")
+    elif action == "out-of-stock":
+        # Owner, Dec 19: products whose supplier is gone show out of stock (store and Google), nothing deleted.
+        woo = Woo(env("WC_URL"), env("WC_KEY"), env("WC_SECRET"))
+        ids = [x for x in env("MERCHANT_IDS", required=False, default="").replace(",", " ").split() if x.isdigit()]
+        for pid in ids:
+            p = woo._req("GET", f"products/{pid}", params={"_fields": "id,name,type"})
+            if p.get("type") == "variable":
+                vs = woo._req("GET", f"products/{pid}/variations", params={"per_page": 100, "_fields": "id"})
+                if vs:
+                    woo._req("POST", f"products/{pid}/variations/batch",
+                             json_body={"update": [{"id": v["id"], "manage_stock": False, "stock_status": "outofstock"} for v in vs]})
+            woo._req("PUT", f"products/{pid}", json_body={"manage_stock": False, "stock_status": "outofstock"})
+            print(f"[merchant] out of stock: {pid} {p.get('name', '')[:70]}")
     elif action == "status":
         total, shown, issues = m.problems()
         print(f"Merchant Center holds {total} items; approved by country: {dict(shown)}")

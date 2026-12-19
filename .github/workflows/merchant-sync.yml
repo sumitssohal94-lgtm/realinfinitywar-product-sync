@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "whoami, register, setup, dry (build and show, send nothing), push, status, keep-out-brands (mark branded products he approved so they stay out of Google), drop (take the ids below out of Google)"
+        description: "whoami, register, setup, dry (build and show, send nothing), push, status, keep-out-brands (mark branded products he approved so they stay out of Google), drop (take the ids below out of Google), out-of-stock (mark the ids below out of stock)"
         type: choice
-        options: ["dry", "push", "status", "whoami", "register", "setup", "keep-out-brands", "drop"]
+        options: ["dry", "push", "status", "whoami", "register", "setup", "keep-out-brands", "drop", "out-of-stock"]
         default: "dry"
       limit:
         description: "Only the first N products (0 = all). A limited push removes nothing."
