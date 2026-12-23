@@ -13,6 +13,10 @@ def main():
     expect = json.loads(env("SHEET_EXPECT", required=False) or "{}")
     sheet = Sheet(env("GOOGLE_SERVICE_ACCOUNT_JSON"), env("SHEET_ID"))
     rows = dict(sheet.rows())
+    if edits.get("dump"):        # read-only: print the Review rows (no Data column) so chat can build a file
+        for n, r in rows.items():
+            print("DUMP " + json.dumps({"row": n, **{k: v for k, v in r.items() if k not in ("Data", "Image")}}))
+        return
     done, cells = [], []
     resolved = {}
     for key, fields in edits.items():
