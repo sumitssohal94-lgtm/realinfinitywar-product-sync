@@ -235,6 +235,20 @@ themes:
     strict: true
     exclusive: false
     keywords: [superman, super man, man of steel, clark kent, kal-el, supergirl, superboy, krypto, s shield]
+  batman:
+    # Owner, Dec 23: Batman underwear to replace the 2018 ones gone from AliExpress. Titles say "Batmans" or
+    # "Bat Man", so the photos decide: the product must clearly show Batman, his bat symbol or the Joker.
+    name: Batman
+    tag: Batman
+    search: batman
+    characters:
+      - Batman / Bruce Wayne / the Dark Knight
+      - the Batman bat symbol logo
+      - Batman villains (the Joker, Harley Quinn, Catwoman, Bane, Riddler, Penguin)
+    strict: true
+    exclusive: false
+    keywords: [batman, bat man, batmans, dark knight, bruce wayne, gotham, joker, bat symbol, bat logo]
+    also_allowed: [bat]
   spiderman:
     name: Spider-Man
     tag: Spider-Man
